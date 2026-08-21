@@ -1,6 +1,13 @@
 # HACK THE MAINFRAME
 
-Two-machine, one-server asymmetric games. Red team attacks, blue team defends.
+Two-machine asymmetric red team / blue team games over a LAN, built as an
+exhibition piece for a club showcase. One laptop is permanently the **red
+terminal**, the other permanently the **blue console**, and spectators rotate
+through the two chairs.
+
+This is a display, not a tournament: no matchmaking, no ranking, no role
+swapping, no match length. Red picks a game, the round runs, the scoreboard
+ticks up, both screens return to the menu ready for the next pair of people.
 
 ## Run it
 
@@ -9,115 +16,196 @@ npm install
 npm start
 ```
 
-The server prints its LAN address on startup. Machine 1 opens `localhost:3000`,
-machine 2 opens the printed LAN address. One player creates a room, the other
-joins with the 4-character code.
+The server prints both URLs on startup. Set the two machines up once and leave
+them alone:
 
-**Venue failure mode:** campus wifi often has AP/client isolation, which blocks
-machine-to-machine traffic silently. Test on the actual showcase network the day
-before. Fallbacks, in order: ethernet cable between the two machines, phone
-hotspot, or both browser windows on one machine.
+```
+red terminal : http://<lan-ip>:3000/?team=red
+blue console : http://<lan-ip>:3000/?team=blue
+```
+
+There are no room codes and no join flow. A terminal declares which chair it is
+in the socket handshake, so a machine that drops off re-seats itself with no UI
+and no round trip — close the lid, open it again, and it lands back in whatever
+is currently happening.
+
+**Solo fallback.** Open both URLs in two windows on one machine. That is the
+whole of it — the room is a singleton keyed only by team, so no server-side
+solo path exists or is needed. Add `&solo=1` to light a badge so you can tell
+the one-machine fallback from a two-machine setup with a dead link.
+
+**Venue failure mode.** Campus wifi usually has AP/client isolation, which
+blocks machine-to-machine traffic silently and looks exactly like a peer that
+has not connected yet. Test on the actual showcase network beforehand.
+Fallbacks in order: ethernet cable, phone hotspot, solo mode.
+
+Rules cards to print and tape to each machine are in [`docs/rules-cards.md`](docs/rules-cards.md).
 
 ## Controls
 
-One stick and two buttons. Every game in this project is designed to that budget
-so a gamepad never needs remapping.
+One stick and two buttons. Every game is designed to that budget so a gamepad
+never needs remapping.
 
 | | Gamepad | Keyboard |
 |---|---|---|
-| Move cursor | Left stick / D-pad | Arrows or WASD |
-| Confirm | A | Space / Enter |
+| Move / cursor | Left stick, D-pad | Arrows, WASD |
+| Confirm | A | Space, Enter |
 | Cancel | B | Escape |
 
 Browsers do not report a gamepad until a button is pressed with the page
-focused. That is why the lobby says "press A". Not a bug you can code around.
+focused. That is why entry screens say "press A". Not a bug you can code around.
 
+Red's CANCEL aborts a round back to the menu, but the active game gets first
+refusal on the button — clearing a selection inside SWAP does not drop you out
+of the round.
 
-## Match structure
+## Round flow
 
-Each player attacks every registered game exactly once. The attacker for a round
-also **picks** which of their remaining games to run — initiative sits with red,
-and because a game is spent once you have attacked it, the pick order is a real
-sequencing decision rather than "always play your best game."
+```
+WAITING -> MENU -> PLAY -> RESULT -> MENU
+```
 
-With all three games built: 6 rounds, alternating picker. With only SWAP
-registered: 2 rounds. The match layer adapts to whatever is in
-`server/games/index.js`.
+All three games are always available; nothing is ever "spent", and the same
+game can be played ten times in a row. Red picks — the attacker chooses the
+vector. Blue sees the same menu as a threat monitor and cannot pick. The
+scoreboard accumulates until red clears it from the menu.
 
-### Why red is allowed to be overpowered
+A disconnect does **not** end a live round. A round that finishes badly is
+recoverable in twenty seconds; a frozen screen needs a human with a keyboard,
+and at a showcase that is the expensive failure.
 
-Red is deliberately favoured — that matches how attack/defence actually works,
-and it costs nothing here, because **both players attack every game.** Any
-advantage that applies equally to both sides cancels in the match total. This is
-the same reason Counter-Strike is competitive despite a lopsided T/CT split:
-both teams play both sides on the same map.
+## The three games
 
-What does *not* cancel is variance. If red wins 85% of rounds regardless of
-skill, a short match resolves to whoever drew the better chair. So every round
-also produces a **margin** in [-1, 1], banked against the attacker only. An
-attacker run is compared to the other player's attacker run on the same game,
-which removes role imbalance from the ranking entirely. Points decide the match;
-cumulative attack margin breaks ties.
+### SWAP — packet bus tampering
 
-**Consequence for game design:** the two halves must be condition-matched. Use
-the same maze for both BREACH rounds and the same map for both HUNT rounds. SWAP
-is the exception — it draws a fresh board each round with identical generator
-parameters, because reusing the exact board would give the round-2 defender
-extra exposure (they saw it as attacker in round 1).
+Ten boxes on a bus, each with a glyph and a 4-character hex id.
 
-## Game 1 of 3 — SWAP
+| Phase | | Red | Blue |
+|---|---|---|---|
+| MEMORISE | 10s | the bus | the bus |
+| TAMPER | 15s | editable | locked out |
+| DETECT | 20s | watches | accuses pairs |
+| RESOLVE | 6s | everything | everything |
 
-Red moves packets on a bus. Blue memorised the bus and has to name which moved.
+**Swaps must be disjoint.** A box moves at most once per round. This is
+correctness, not balance: overlapping swaps (A↔B then B↔C) produce a
+permutation that does not decompose uniquely into 2-cycles, so "which swaps
+happened" has no single answer and cannot be scored.
 
-- **MEMORISE (10s)** — both see the bus: position, glyph, hex id
-- **TAMPER (15s)** — red commits up to 3 swaps, blue's screen is locked
-- **DETECT (20s)** — blue names pairs; a wrong accusation costs 4 seconds
-- **RESOLVE** — red scores per undetected swap, blue per caught swap
-
-
-### Two rules that carry the design
-
-**Swaps must be disjoint.** A box can only be moved once per round. This is a
-correctness requirement, not a balance choice: overlapping swaps (A↔B then B↔C)
-produce a permutation that does not decompose uniquely into 2-cycles, so "which
-swaps happened" becomes ambiguous and unscoreable. Disjoint transpositions are
-uniquely recoverable.
-
-**Blue is never told how many swaps happened.** The hidden count is what makes a
-single-swap round a real bluff — blue can burn the whole 20-second window
+**Blue is never told how many swaps happened.** The hidden count is what makes
+a one-swap round a genuine bluff — blue can burn the whole 20-second window
 hunting for three changes that were never made.
+
+Difficulty dial: `confusablePairs`, pairs sharing shape and colour that differ
+only by hex id. Lower it if blue never wins.
+
+### BREACH — perimeter penetration
+
+Red runs a looping maze and must reach the alternating goal 10 times inside the
+round. Blue places walls to force detours.
+
+**Red cannot stand still.** Idling 1.5s returns red to the endpoint it departed
+from, measured on ground actually covered — leaning into a wall is exactly the
+behaviour the rule exists to punish. Without it red simply waits every wall out
+and blue has no game.
+
+**Blue's cooldown runs from placement, not expiry.** 3s alive on a 4s cycle is
+75% uptime and ~1.5 walls on the field. Cooldown-at-expiry would be a 7s cycle
+at 43% uptime, meaning blue essentially never has two walls up at once. Only the
+first version makes "which of these two routes do I close" a real decision.
+
+**The maze cannot be sealed.** Three parallel lanes at every layer against
+blue's two walls, verified exhaustively over all 105 wall pairs by
+`npm run balance`. A total seal is an unwinnable state red did nothing to
+deserve.
+
+### HUNT — passive evasion
+
+Red places itself plus 3 decoys, then cannot move. Blue sweeps with a vision
+cone and must identify the real one in 90s. Inspecting takes a 2-second hold,
+stationary, at close range; a wrong call costs 8 seconds.
+
+**The decoys are load-bearing.** A stationary hider with no decoys is a solved
+problem: red makes one decision and spectates, and blue's optimal play is a
+fixed sweep route, so the round becomes a stopwatch against a constant. Decoys
+make placement a real decision and turn blue's job into managing a time budget
+against false positives.
+
+They also delete the hardest rendering problem here. A naive FOV game needs 2D
+visibility polygons with wall occlusion; with decoys, concealment comes from
+*ambiguity* rather than line of sight, so a plain unoccluded cone is correct.
+Walls block movement only.
+
+Red watches blue's cone live. It grants no agency — it turns 90 seconds of
+nothing into 90 seconds of tension.
 
 ## Tuning
 
-Everything lives in `CONFIG` at the top of `server/games/swap.js`.
+Every number lives in a `CONFIG` object at the top of its game module. These are
+starting values. Playtest with two people who are not you, and if either side
+sits above ~65%, move one knob and run it again.
 
-| Knob | Effect |
-|---|---|
-| `confusablePairs` | Pairs sharing shape+colour, differing only by hex id. **The main difficulty dial.** Lower it if blue never wins. |
-| `memoriseMs` | Raise if the memorise phase feels unfair; lower if blue wins every round |
-| `detectMs` | Blue's search budget |
-| `wrongGuessPenaltyMs` | How punishing a bad accusation is |
-| `maxSwaps` | Red's budget |
+BREACH is the exception: tune it by measurement, not by eye.
 
-Tune by playtesting with two people who are not you. Watch the win rate; if
-either side sits above ~65%, move one knob and run it again.
+```bash
+npm run balance           # unopposed run time, seal invariant, a simulated round
+npm run balance -- sweep  # parameter sweep
+```
+
+The harness pathfinds the maze and plays out whole rounds with both sides
+playing optimally, so read its result as blue's ceiling and red's floor. On the
+shipped map: 6.06s unopposed run, zero seals, optimal blue buys 2.41s per run.
+
+`roundMs` is 105s rather than the 120s the design started from. That 120 assumed
+blue could buy ~6s of delay per run; measurement puts the real figure near 2.4s,
+and the only mazes where blue buys 6s are ones that also let blue pump red back
+and forth indefinitely. If playtesting still shows red dominating, this is the
+first knob to move.
+
+## Tests
+
+```bash
+npm test
+```
+
+39 assertions across the room layer and all three games, no browser. Every game
+is a pure reducer — no sockets, no DOM, no internal timers — which is what makes
+the whole ruleset testable in plain Node in under a second.
 
 ## Architecture
 
 ```
-server/games/swap.js     pure reducer — no sockets, no DOM, testable in node
-server/rooms.js          pairs players, alternates roles, owns the 10Hz tick
-server/index.js          express + socket.io, prints LAN IPs
-public/js/input.js       gamepad + keyboard → identical intents (shared)
-public/js/games/swap.js  canvas renderer
+server/index.js          express + socket.io, seats terminals by ?team=
+server/rooms.js          phases, scoreboard, reconnect, generic action dispatch
+server/games/*.js        pure reducers, one per game
+public/css/base.css      structure only — names no colour and no font
+public/css/red.css       hostile shell
+public/css/blue.css      SOC dashboard
+public/js/input.js       gamepad + keyboard -> identical intents (shared)
+public/js/theme.js       reads the palette back out of the CSS tokens
+public/js/games/*.js     canvas renderers
+scripts/test.js          npm test
+scripts/breach-balance.js  npm run balance
 ```
 
-**Server-authoritative visibility.** `view(state, role)` filters state per
-player. Blue's client never receives the swap list before RESOLVE. If full state
-were broadcast, anyone with devtools open would win every round — that matters
-more in the hide-and-seek game (hider position) than it does here, but the
-pattern is set once and reused.
+**Server-authoritative visibility.** Every game exports `view(state, role)` and
+clients receive only what their role may see. Blue never receives SWAP's swap
+list before RESOLVE, and in HUNT blue receives only the markers inside its cone,
+stripped of which one is real. This is not anti-cheat theatre: at a public
+showcase, somebody will open devtools.
 
-Adding the other two games means writing one file in `server/games/` that
-exports `{ create, tick, view, actions }`, plus one renderer in
-`public/js/games/`. Nothing else changes.
+**Clients send intent, never state.** `socket.emit('action', {type, payload})`.
+A client asserting "I reached the goal" is ignored. Both continuous games send a
+direction and let the server integrate the position.
+
+**Two design systems, one DOM.** `data-team` on the document root drives
+everything through CSS custom properties. Team-specific elements exist in both
+trees and are hidden by CSS; no JS branches on team to decide what to render.
+Canvas games read the same tokens through `theme.js`, so a game never carries a
+private copy of the palette. If you find yourself writing team-specific
+*logic*, you have taken a wrong turn.
+
+**Adding a game** is one file in `server/games/` exporting
+`{ create, tick, view, result, allow, actions }`, one renderer in
+`public/js/games/`, and one line in each registry. The room layer dispatches
+actions generically and enforces `allow(type, role)` server-side.

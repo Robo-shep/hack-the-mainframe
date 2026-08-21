@@ -91,6 +91,8 @@ body {
 
 .pick {
   display: grid;
+  text-decoration: none;
+  color: inherit;
   grid-template-columns: auto 1fr auto;
   align-items: center;
   gap: var(--pick-gap-x);

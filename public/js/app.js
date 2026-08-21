@@ -21,6 +21,22 @@ const SCREENS = ['noteam', 'waiting', 'menu', 'game', 'result'];
 const TEAM = document.documentElement.dataset.team;
 
 /**
+ * SOLO FALLBACK.
+ *
+ * There is no server-side solo path and none is needed: the room is a singleton
+ * keyed only by team, so two browser windows on one machine pointed at the two
+ * team URLs are already a complete game. `?solo=1` only lights a badge, so the
+ * operator can tell at a glance that this is the one-machine fallback and not
+ * the two-machine setup with a dead link.
+ *
+ * This matters because campus wifi with AP/client isolation blocks
+ * machine-to-machine traffic silently, and the failure looks identical to a
+ * peer that simply has not connected yet.
+ */
+const SOLO = new URLSearchParams(location.search).get('solo') === '1';
+if (SOLO) $('#solo-status').hidden = false;
+
+/**
  * The cold open. Red prints a fake boot sequence; blue watches the matching
  * subsystem flip from NOMINAL to ACTIVE INTRUSION. Same delay, same code path,
  * two presentations — the round is already live underneath either way.

@@ -55,6 +55,7 @@
       </div>
       <div class="top-r">
         <span class="uptime" id="uptime">00:00:00</span>
+        <span class="pill" id="solo-status" hidden>SOLO</span>
         <span class="pill" id="link-status">LINK</span>
         <span class="pill" id="pad-status">KEYBOARD</span>
       </div>
@@ -65,15 +66,18 @@
       <section id="noteam">
         <div class="head">
           <h1>No terminal assigned</h1>
-          <p class="sub">This machine has not declared which chair it is.</p>
+          <p class="sub">This machine has not declared which chair it is. Pick one —
+            or open both on this machine to run solo.</p>
         </div>
-        <div class="picks locked">
-          <div class="pick"><span class="pick-idx">1</span>
-            <span class="pick-label">?team=red</span>
-            <span class="pick-badge">RED TERMINAL</span></div>
-          <div class="pick"><span class="pick-idx">2</span>
-            <span class="pick-label">?team=blue</span>
-            <span class="pick-badge">BLUE CONSOLE</span></div>
+        <div class="picks">
+          <a class="pick" href="?team=red"><span class="pick-idx">1</span>
+            <span class="pick-label">Red terminal</span>
+            <span class="pick-tag">the attacker &mdash; chooses the vector</span>
+            <span class="pick-badge">?team=red</span></a>
+          <a class="pick" href="?team=blue"><span class="pick-idx">2</span>
+            <span class="pick-label">Blue console</span>
+            <span class="pick-tag">the defender &mdash; watches and responds</span>
+            <span class="pick-badge">?team=blue</span></a>
         </div>
       </section>
 
