@@ -166,7 +166,10 @@
   border-color: var(--accent);
   background: var(--bg-3);
 }
-[data-team="blue"] .pick-idx { display: none; }
+[data-team="blue"] .pick-idx    { display: none; }
+[data-team="blue"] .pick-label  { grid-column: 1; }
+[data-team="blue"] .pick-tag    { grid-column: 2; }
+[data-team="blue"] .pick-badge  { grid-column: 3; }
 [data-team="blue"] .pick-label {
   font-size: var(--fs-body);
   font-weight: 620;

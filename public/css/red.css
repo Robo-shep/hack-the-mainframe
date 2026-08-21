@@ -121,11 +121,18 @@
 /* --------------------------------------------------------------- menu */
 
 [data-team="red"] .pick {
+  /* idx, label, tag — the tagline sits directly after the label rather than
+     being flung to the far right by a 1fr track in the middle. */
+  grid-template-columns: auto auto 1fr;
   padding: 5px 0 5px 22px;
   position: relative;
   color: var(--mute);
   font-size: var(--fs-body);
 }
+[data-team="red"] .pick-idx   { grid-column: 1; }
+[data-team="red"] .pick-label { grid-column: 2; }
+[data-team="red"] .pick-tag   { grid-column: 3; }
+
 [data-team="red"] .pick-idx  { color: var(--dim); }
 [data-team="red"] .pick-idx::before { content: "["; }
 [data-team="red"] .pick-idx::after  { content: "]"; }

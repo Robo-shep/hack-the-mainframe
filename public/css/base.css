@@ -42,14 +42,22 @@ body {
   height: 100%;
 }
 
+/* Both children are placed explicitly rather than auto-flowed.
+   Red hides the sidebar with `display: none`, and a display:none element is not
+   a grid item at all — it generates no box, so auto-placement skips it and the
+   content column slides into track 1, which is 0px wide on red. That renders
+   the whole terminal squashed into nothing against the left edge while blue,
+   whose sidebar really does occupy track 1, looks perfectly fine. Naming the
+   tracks makes the layout independent of whether the sidebar exists. */
+.nav { grid-column: 1; overflow: hidden; }
+
 .col {
+  grid-column: 2;
   display: grid;
   grid-template-rows: auto 1fr auto;
   min-width: 0;          /* lets the canvas shrink instead of forcing overflow */
   min-height: 0;
 }
-
-.nav { overflow: hidden; }
 
 .content {
   position: relative;
@@ -102,6 +110,10 @@ body {
 
 .picks.locked .pick { cursor: default; }
 
+/* Each team hides one of .pick's four children, so every column below is
+   placed explicitly per team. Left to auto-flow, the surviving children shift
+   one track left and land in the wrong columns — the same failure that put the
+   whole red terminal in a 0px track. */
 .pick-label { font-weight: 600; }
 .pick-tag   { min-width: 0; }
 
