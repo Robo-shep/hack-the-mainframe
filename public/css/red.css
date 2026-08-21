@@ -1,0 +1,249 @@
+/* ===========================================================================
+   RED TERMINAL — a hostile shell.
+   ---------------------------------------------------------------------------
+   Red is closer to the truth and uglier for it. No cards, no radii, no
+   shadows, one typeface, full-bleed text. Every element is framed as a shell
+   interaction because the attacker is working the machine directly rather than
+   through somebody's dashboard.
+
+   The CRT effects are deliberately underdone. The temptation is to crank them
+   until the screen looks like a film prop, at which point nobody standing
+   behind the player can read it. Legibility wins.
+   =========================================================================== */
+
+[data-team="red"] {
+  --bg:      #080506;
+  --bg-2:    #0c0809;
+  --ink:     #e6d5d8;
+  --mute:    #9a6670;
+  --dim:     #5e3038;
+  --line:    #3a151c;
+  --accent:  #ff3344;
+  --accent-2:#a81f2b;
+  --warn:    #ffb020;
+  --ok:      #ff3344;      /* red has no "healthy" colour — it is all one hue */
+  --alert:   #ff3344;
+
+  --font:      ui-monospace, "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
+  --font-mono: var(--font);
+
+  --nav-w:   0px;
+  --pad:     28px 34px;
+  --measure: 940px;
+  --radius:  0;
+  --t:       none;
+
+  --top-pad:    14px 34px;
+  --top-border: 1px solid var(--line);
+  --pick-gap:   2px;
+  --pick-gap-x: 14px;
+  --stat-gap:   26px;
+}
+
+/* --------------------------------------------------------------- chrome */
+
+[data-team="red"] .nav { display: none; }
+
+[data-team="red"] .brand {
+  font-size: var(--fs-small);
+  letter-spacing: .18em;
+  font-weight: 600;
+  color: var(--ink);
+}
+[data-team="red"] .brand i { color: var(--accent); font-style: normal; }
+
+[data-team="red"] .crumb,
+[data-team="red"] .uptime { display: none; }
+
+[data-team="red"] .pill {
+  font-size: var(--fs-micro);
+  letter-spacing: .16em;
+  color: var(--mute);
+  border: 1px solid var(--line);
+  padding: 3px 9px;
+}
+[data-team="red"] .pill[data-state="bad"] { color: var(--warn); border-color: var(--warn); }
+
+/* --------------------------------------------------------------- type */
+
+[data-team="red"] h1 {
+  font-size: var(--fs-title);
+  letter-spacing: .22em;
+  font-weight: 600;
+  margin: 0 0 6px;
+  text-transform: uppercase;
+  color: var(--accent);
+  text-shadow: 0 0 10px rgba(255, 51, 68, .28);   /* phosphor bloom */
+}
+
+[data-team="red"] .sub {
+  color: var(--mute);
+  font-size: var(--fs-small);
+  margin: 0 0 22px;
+}
+
+/* Section rules drawn with box characters rather than borders — a border is a
+   UI element, `═══` is something a program printed. */
+[data-team="red"] .head::after {
+  content: "═══════════════════════════════════════════════════════════════════════";
+  display: block;
+  color: var(--line);
+  font-size: var(--fs-small);
+  overflow: hidden;
+  white-space: nowrap;
+  margin: 10px 0 18px;
+}
+
+/* --------------------------------------------------------------- prompt */
+
+[data-team="red"] .prompt {
+  color: var(--mute);
+  font-size: var(--fs-body);
+  margin: 0 0 10px;
+}
+[data-team="red"] .prompt::before {
+  content: "root@mainframe:~# ";
+  color: var(--accent-2);
+}
+[data-team="red"] .prompt-run { margin: 16px 0 0; }
+[data-team="red"] .prompt-sel { color: var(--accent); }
+
+[data-team="red"] .caret {
+  display: inline-block;
+  width: .62em;
+  height: 1.05em;
+  translate: 0 .18em;
+  background: var(--accent);
+  animation: blink 1.06s steps(1) infinite;
+}
+@keyframes blink { 0%, 55% { opacity: 1; } 56%, 100% { opacity: 0; } }
+
+/* --------------------------------------------------------------- menu */
+
+[data-team="red"] .pick {
+  padding: 5px 0 5px 22px;
+  position: relative;
+  color: var(--mute);
+  font-size: var(--fs-body);
+}
+[data-team="red"] .pick-idx  { color: var(--dim); }
+[data-team="red"] .pick-idx::before { content: "["; }
+[data-team="red"] .pick-idx::after  { content: "]"; }
+[data-team="red"] .pick-label { color: var(--ink); letter-spacing: .06em; }
+[data-team="red"] .pick-tag   { color: var(--dim); font-size: var(--fs-small); }
+[data-team="red"] .pick-badge { display: none; }
+
+[data-team="red"] .pick[data-cursor="1"]::before {
+  content: "▸";
+  position: absolute;
+  left: 2px;
+  color: var(--accent);
+}
+[data-team="red"] .pick[data-cursor="1"] .pick-label,
+[data-team="red"] .pick[data-cursor="1"] .pick-idx {
+  color: var(--accent);
+  text-shadow: 0 0 8px rgba(255, 51, 68, .3);
+}
+[data-team="red"] .pick[data-kind="reset"] { margin-top: 12px; }
+[data-team="red"] .pick[data-kind="reset"] .pick-label { color: var(--warn); }
+
+/* --------------------------------------------------------------- stats */
+
+[data-team="red"] .scorestrip {
+  margin-top: 26px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+[data-team="red"] .stat-card { gap: 8px; align-items: baseline; }
+[data-team="red"] .stat-k { color: var(--dim); font-size: var(--fs-small); letter-spacing: .16em; }
+[data-team="red"] .stat-v { color: var(--ink); font-size: var(--fs-body); font-weight: 600; }
+[data-team="red"] .stat-card[data-of="red"]  .stat-v { color: var(--accent); }
+[data-team="red"] .stat-card[data-of="blue"] .stat-v { color: var(--mute); }
+
+/* --------------------------------------------------------------- feed */
+
+[data-team="red"] .feed {
+  border-top: 1px solid var(--line);
+  padding: 10px 34px 14px;
+  height: 132px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  overflow: hidden;
+}
+[data-team="red"] .feed-head { display: none; }
+/* Events are prepended (newest first in the DOM) because that is what blue's
+   feed wants. A shell wants the opposite, so red flips the visual order rather
+   than the JS — one code path, two readings. */
+[data-team="red"] .feed-list { display: flex; flex-direction: column-reverse; }
+[data-team="red"] .feed-item {
+  font-size: var(--fs-small);
+  color: var(--dim);
+  white-space: nowrap;
+}
+[data-team="red"] .feed-time::after { content: " "; }
+[data-team="red"] .feed-text::before { content: "$ "; color: var(--accent-2); }
+[data-team="red"] .feed-item[data-kind="hit"]  .feed-text { color: var(--accent); }
+[data-team="red"] .feed-item[data-kind="warn"] .feed-text { color: var(--warn); }
+
+/* --------------------------------------------------------------- result */
+
+[data-team="red"] .result-line {
+  font-size: var(--fs-lead);
+  letter-spacing: .16em;
+  color: var(--warn);
+  margin: 12px 0 20px;
+}
+[data-team="red"] .log-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  font-size: var(--fs-small);
+  color: var(--mute);
+  padding: 5px 0;
+  border-bottom: 1px solid rgba(58, 21, 28, .6);
+}
+
+/* --------------------------------------------------------------- boot */
+
+[data-team="red"] .boot { background: var(--bg); }
+[data-team="red"] .boot pre {
+  margin: 0;
+  font-size: var(--fs-body);
+  line-height: 1.5;
+  color: var(--accent);
+  text-shadow: 0 0 9px rgba(255, 51, 68, .3);
+  width: min(700px, 86vw);
+}
+
+/* --------------------------------------------------------------- effects */
+
+[data-team="red"] .scan {
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(
+    180deg,
+    rgba(255, 255, 255, .026) 0 1px,
+    transparent 1px 3px
+  );
+}
+
+/* Vignette + faint red bloom off the phosphor. */
+[data-team="red"] .glow {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(ellipse at 50% 42%, rgba(255, 51, 68, .05), transparent 62%),
+    radial-gradient(ellipse at 50% 50%, transparent 52%, rgba(0, 0, 0, .5));
+}
+
+/* Horizontal tear, ~40ms, roughly every 9 seconds. Long gaps and a short
+   duration are what keep it reading as a failing CRT rather than a broken
+   stylesheet. */
+[data-team="red"] .app { animation: jitter 9s infinite; }
+@keyframes jitter {
+  0%, 44.3%   { transform: none; }
+  44.5%       { transform: translateX(-3px); }
+  44.9%       { transform: translateX(2px); }
+  45.3%, 100% { transform: none; }
+}

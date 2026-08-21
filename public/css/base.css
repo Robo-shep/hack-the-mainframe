@@ -1,0 +1,141 @@
+/* ===========================================================================
+   BASE — structure only, zero personality.
+   ---------------------------------------------------------------------------
+   The two terminals share one DOM. Everything that makes them look like they
+   belong to different worlds lives in red.css / blue.css and reaches this file
+   only through custom properties. If a rule here names a colour or a font
+   directly, it is a bug: it means one team's identity leaked into the skeleton.
+   =========================================================================== */
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html, body { height: 100%; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font);
+  font-size: var(--fs-body);
+  line-height: 1.55;
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Readability floor. Every screen has to survive being read from three feet
+   away over somebody's shoulder, so nothing that carries meaning goes below
+   14px and anything that matters is 16px+. */
+:root {
+  --fs-micro: 12px;
+  --fs-small: 14px;
+  --fs-body:  16px;
+  --fs-lead:  19px;
+  --fs-title: 28px;
+  --fs-huge:  46px;
+}
+
+/* --------------------------------------------------------------- skeleton */
+
+.app {
+  display: grid;
+  grid-template-columns: var(--nav-w) 1fr;
+  height: 100%;
+}
+
+.col {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  min-width: 0;          /* lets the canvas shrink instead of forcing overflow */
+  min-height: 0;
+}
+
+.nav { overflow: hidden; }
+
+.content {
+  position: relative;
+  display: grid;
+  place-items: center;
+  padding: var(--pad);
+  min-height: 0;
+  overflow: hidden;
+}
+
+.content > section {
+  width: 100%;
+  max-width: var(--measure);
+  margin: 0 auto;
+}
+
+.content > section[hidden] { display: none; }
+
+/* The game screen is the one place that wants every available pixel. */
+#game { max-width: none; height: 100%; }
+#stage { display: block; width: 100%; height: 100%; }
+
+/* ------------------------------------------------------------- topbar */
+
+.top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: var(--top-pad);
+  border-bottom: var(--top-border);
+}
+
+.top-l, .top-r { display: flex; align-items: center; gap: 12px; min-width: 0; }
+
+/* ------------------------------------------------------------- menu rows */
+
+.picks { display: flex; flex-direction: column; gap: var(--pick-gap); }
+
+.pick {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: var(--pick-gap-x);
+  cursor: pointer;
+  transition: var(--t);
+}
+
+.picks.locked .pick { cursor: default; }
+
+.pick-label { font-weight: 600; }
+.pick-tag   { min-width: 0; }
+
+/* ------------------------------------------------------------- scoreboard */
+
+.scorestrip { display: flex; gap: var(--stat-gap); }
+.stat-card  { display: flex; }
+
+/* ------------------------------------------------------------- event feed */
+
+/* Red renders this as an accumulating shell log, blue as a SOC event feed.
+   Same list, same JS, two presentations — which is why neither team needs its
+   own code path for feedback. */
+.feed { overflow: hidden; }
+.feed-list { list-style: none; margin: 0; padding: 0; }
+.feed-item { display: flex; gap: 10px; align-items: baseline; }
+
+/* ------------------------------------------------------------- overlays */
+
+.fx { position: fixed; inset: 0; pointer-events: none; z-index: 40; }
+
+.boot {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: grid;
+  place-items: center;
+}
+.boot[hidden] { display: none; }
+
+/* --------------------------------------------------------------- a11y */
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .001ms !important;
+  }
+}

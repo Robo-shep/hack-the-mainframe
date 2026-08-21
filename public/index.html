@@ -5,59 +5,127 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>HACK THE MAINFRAME</title>
 <script>
-  // Set before first paint so the theme never flashes the wrong team.
+  // Set before first paint so the terminal never flashes the wrong identity.
   // Everything downstream forks on this attribute and nothing else.
   document.documentElement.dataset.team =
     (new URLSearchParams(location.search).get('team') || '').toLowerCase() === 'blue'
       ? 'blue' : 'red';
 </script>
-<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/red.css">
+<link rel="stylesheet" href="css/blue.css">
 </head>
 <body>
 
-<div class="scanlines" aria-hidden="true"></div>
+<!-- Red-only CRT layer. Present in both DOMs, displayed in one. -->
+<div class="fx" aria-hidden="true">
+  <div class="scan"></div>
+  <div class="glow"></div>
+</div>
 
-<header class="bar">
-  <span class="mark">HACK<span class="slash">/</span>THE<span class="slash">/</span>MAINFRAME</span>
-  <span id="link-status" class="chip">LINK</span>
-  <span id="pad-status" class="chip">KEYBOARD</span>
-</header>
+<div class="app">
 
-<main>
-  <section id="noteam">
-    <h1>NO TERMINAL ASSIGNED</h1>
-    <p class="blurb">
-      This machine has not declared which chair it is. Open one of:
-    </p>
-    <div class="panel">
-      <div class="codebox"><span class="dim">RED TERMINAL</span> <b>?team=red</b></div>
-      <div class="codebox"><span class="dim">BLUE CONSOLE</span> <b>?team=blue</b></div>
+  <!-- Blue-only SOC sidebar. Pure chrome: it exists to sell the abstraction
+       layer, which is the whole point of the blue aesthetic. -->
+  <aside class="nav">
+    <div class="nav-brand">
+      <span class="nav-logo">◈</span>
+      <span class="nav-name">SENTINEL<em>OPS</em></span>
     </div>
-  </section>
+    <nav class="nav-list">
+      <span class="nav-item is-active"><span class="nav-dot"></span>Threat Monitor</span>
+      <span class="nav-item"><span class="nav-dot"></span>Incident Log</span>
+      <span class="nav-item"><span class="nav-dot"></span>Asset Registry</span>
+      <span class="nav-item"><span class="nav-dot"></span>Policy Engine</span>
+      <span class="nav-item"><span class="nav-dot"></span>Forensics</span>
+    </nav>
+    <div class="nav-foot">
+      <div class="meter"><span>INGEST<b data-meter="1">62%</b></span><i data-bar="1" style="--v:62%"></i></div>
+      <div class="meter"><span>ANALYSIS<b data-meter="2">41%</b></span><i data-bar="2" style="--v:41%"></i></div>
+      <div class="meter"><span>STORAGE<b data-meter="3">77%</b></span><i data-bar="3" style="--v:77%"></i></div>
+    </div>
+  </aside>
 
-  <section id="waiting" hidden>
-    <h1>AWAITING PEER</h1>
-    <p id="waiting-sub" class="blurb"></p>
-  </section>
+  <div class="col">
 
-  <section id="menu" hidden>
-    <h1 id="menu-title">CHOOSE YOUR VECTOR</h1>
-    <p id="menu-sub" class="blurb"></p>
-    <div id="menu-list" class="picks"></div>
-    <p id="score-strip" class="dim small"></p>
-  </section>
+    <header class="top">
+      <div class="top-l">
+        <span class="brand">HACK<i>/</i>THE<i>/</i>MAINFRAME</span>
+        <span class="crumb" id="crumb">Threat Monitor</span>
+      </div>
+      <div class="top-r">
+        <span class="uptime" id="uptime">00:00:00</span>
+        <span class="pill" id="link-status">LINK</span>
+        <span class="pill" id="pad-status">KEYBOARD</span>
+      </div>
+    </header>
 
-  <section id="game" hidden>
-    <canvas id="stage"></canvas>
-  </section>
+    <main class="content">
 
-  <section id="result" hidden>
-    <h1 id="result-title">ROUND OVER</h1>
-    <p id="result-detail" class="final"></p>
-    <div id="log" class="log"></div>
-    <p class="dim small">CONFIRM to continue</p>
-  </section>
-</main>
+      <section id="noteam">
+        <div class="head">
+          <h1>No terminal assigned</h1>
+          <p class="sub">This machine has not declared which chair it is.</p>
+        </div>
+        <div class="picks locked">
+          <div class="pick"><span class="pick-idx">1</span>
+            <span class="pick-label">?team=red</span>
+            <span class="pick-badge">RED TERMINAL</span></div>
+          <div class="pick"><span class="pick-idx">2</span>
+            <span class="pick-label">?team=blue</span>
+            <span class="pick-badge">BLUE CONSOLE</span></div>
+        </div>
+      </section>
+
+      <section id="waiting" hidden>
+        <div class="head">
+          <h1 id="waiting-title">Awaiting peer</h1>
+          <p class="sub" id="waiting-sub"></p>
+        </div>
+        <div class="prompt">./link --listen<span class="caret"></span></div>
+      </section>
+
+      <section id="menu" hidden>
+        <div class="head">
+          <h1 id="menu-title"></h1>
+          <p class="sub" id="menu-sub"></p>
+        </div>
+        <div class="prompt">./vector --list</div>
+        <div id="menu-list" class="picks"></div>
+        <div class="prompt prompt-run">./vector --run <span class="prompt-sel" id="prompt-sel"></span><span class="caret"></span></div>
+        <div class="scorestrip">
+          <div class="stat-card"><span class="stat-k">ROUNDS</span><b class="stat-v" id="s-rounds">0</b></div>
+          <div class="stat-card" data-of="red"><span class="stat-k">RED</span><b class="stat-v" id="s-red">0</b></div>
+          <div class="stat-card" data-of="blue"><span class="stat-k">BLUE</span><b class="stat-v" id="s-blue">0</b></div>
+        </div>
+      </section>
+
+      <section id="game" hidden>
+        <canvas id="stage"></canvas>
+      </section>
+
+      <section id="result" hidden>
+        <div class="head">
+          <h1 id="result-title">Round over</h1>
+          <p class="result-line" id="result-detail"></p>
+        </div>
+        <div id="log"></div>
+        <div class="prompt prompt-run">./vector --next<span class="caret"></span></div>
+      </section>
+
+      <!-- Red-only cold-open. Kept under 1.5s: nobody standing in a queue wants
+           to watch a loading screen, however good it looks. -->
+      <div class="boot" id="boot" hidden><pre id="boot-text"></pre></div>
+
+    </main>
+
+    <footer class="feed">
+      <div class="feed-head">LIVE EVENT FEED</div>
+      <ul class="feed-list" id="feed-list"></ul>
+    </footer>
+
+  </div>
+</div>
 
 <script src="/socket.io/socket.io.js"></script>
 <script type="module" src="js/app.js"></script>
