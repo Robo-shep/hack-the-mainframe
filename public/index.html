@@ -4,6 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>HACK THE MAINFRAME</title>
+<script>
+  // Set before first paint so the theme never flashes the wrong team.
+  // Everything downstream forks on this attribute and nothing else.
+  document.documentElement.dataset.team =
+    (new URLSearchParams(location.search).get('team') || '').toLowerCase() === 'blue'
+      ? 'blue' : 'red';
+</script>
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
@@ -12,40 +19,31 @@
 
 <header class="bar">
   <span class="mark">HACK<span class="slash">/</span>THE<span class="slash">/</span>MAINFRAME</span>
+  <span id="link-status" class="chip">LINK</span>
   <span id="pad-status" class="chip">KEYBOARD</span>
 </header>
 
 <main>
-  <section id="lobby">
-    <h1>PACKET BUS <span class="dim">// swap</span></h1>
+  <section id="noteam">
+    <h1>NO TERMINAL ASSIGNED</h1>
     <p class="blurb">
-      Red team moves packets on the bus. Blue team memorised the bus and has to
-      say which ones moved. Red is never announced. Blue is never told how many.
+      This machine has not declared which chair it is. Open one of:
     </p>
-
-    <div id="join-form" class="panel">
-      <label>CALLSIGN <input id="name" maxlength="14" placeholder="OPERATOR"></label>
-      <button id="btn-create" class="primary">Open a room</button>
-      <div class="or">or</div>
-      <label>ROOM CODE <input id="code" maxlength="4" placeholder="XXXX"></label>
-      <button id="btn-join">Join room</button>
-      <p id="lobby-error" class="err"></p>
-    </div>
-
-    <div id="waiting" class="panel" hidden>
-      <div class="codebox"><span class="dim">ROOM</span> <b id="room-code">—</b></div>
-      <p id="roster" class="roster"></p>
-      <p id="lobby-hint" class="dim"></p>
-      <button id="btn-start" class="primary" hidden>Start match</button>
-      <p class="dim small">Gamepad: press A with this window focused so the browser sees it.</p>
+    <div class="panel">
+      <div class="codebox"><span class="dim">RED TERMINAL</span> <b>?team=red</b></div>
+      <div class="codebox"><span class="dim">BLUE CONSOLE</span> <b>?team=blue</b></div>
     </div>
   </section>
 
+  <section id="waiting" hidden>
+    <h1>AWAITING PEER</h1>
+    <p id="waiting-sub" class="blurb"></p>
+  </section>
 
-  <section id="pick" hidden>
-    <h1>CHOOSE YOUR VECTOR</h1>
-    <p id="pick-sub" class="blurb"></p>
-    <div id="pick-list" class="picks"></div>
+  <section id="menu" hidden>
+    <h1 id="menu-title">CHOOSE YOUR VECTOR</h1>
+    <p id="menu-sub" class="blurb"></p>
+    <div id="menu-list" class="picks"></div>
     <p id="score-strip" class="dim small"></p>
   </section>
 
@@ -53,11 +51,11 @@
     <canvas id="stage"></canvas>
   </section>
 
-  <section id="over" hidden>
-    <h1>MATCH OVER</h1>
-    <p id="final" class="final"></p>
+  <section id="result" hidden>
+    <h1 id="result-title">ROUND OVER</h1>
+    <p id="result-detail" class="final"></p>
     <div id="log" class="log"></div>
-    <button onclick="location.reload()" class="primary">Run it back</button>
+    <p class="dim small">CONFIRM to continue</p>
   </section>
 </main>
 

@@ -28,8 +28,14 @@ export class SwapView {
     }
   }
 
+  /**
+   * Returns true if it consumed CANCEL. The shell treats an unconsumed CANCEL
+   * on the red terminal as "abort this round", so a view that uses the button
+   * for its own purposes has to say so or red would drop out of the game every
+   * time they cleared a mark.
+   */
   handle(inp) {
-    if (!this.data) return;
+    if (!this.data) return false;
     const v = this.data.view;
     const role = this.data.role;
     const n = v.boxCount;
@@ -37,11 +43,15 @@ export class SwapView {
     const interactive =
       (v.phase === 'TAMPER' && role === 'attacker') ||
       (v.phase === 'DETECT' && role === 'defender');
-    if (!interactive) return;
+    if (!interactive) return false;
 
     if (inp.dx) this.cursor = (this.cursor + inp.dx + n) % n;
 
-    if (inp.cancel) this.marked = null;
+    let consumedCancel = false;
+    if (inp.cancel && this.marked !== null) {
+      this.marked = null;
+      consumedCancel = true;
+    }
 
     if (inp.confirm) {
       if (this.marked === null) {
@@ -49,12 +59,14 @@ export class SwapView {
       } else if (this.marked === this.cursor) {
         this.marked = null;
       } else {
-        const type = v.phase === 'TAMPER' ? 'swap' : 'accuse';
+        const type = v.phase === 'TAMPER' ? 'commitSwap' : 'accuse';
         this.net.send(type, { i: this.marked, j: this.cursor });
         this.flash = { at: performance.now(), pair: [this.marked, this.cursor] };
         this.marked = null;
       }
     }
+
+    return consumedCancel;
   }
 
   // ------------------------------------------------------------ drawing
@@ -109,7 +121,7 @@ export class SwapView {
     ctx.fillText(isAtk ? '◤ RED TEAM — TAMPER' : '◥ BLUE TEAM — AUDIT', 24, 20);
 
     ctx.fillStyle = '#6b7a8f';
-    ctx.fillText(`ROUND ${d.roundNo}/${d.totalRounds}   PTS ${d.points}   VS ${d.opponent}`, 24, 42);
+    ctx.fillText(`ROUND ${d.rounds + 1}   RED ${d.score.red}   BLUE ${d.score.blue}`, 24, 42);
 
     ctx.textAlign = 'right';
     ctx.fillStyle = v.msLeft < 5000 ? '#ffc247' : '#6b7a8f';

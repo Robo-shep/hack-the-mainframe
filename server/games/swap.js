@@ -124,7 +124,7 @@ function resolve(s) {
  * Attacker commits a swap. Rejected if either box is already involved in a
  * previous swap (disjointness invariant) or the swap budget is spent.
  */
-function commitSwap(s, i, j) {
+function commitSwap(s, { i, j }) {
   if (s.phase !== 'TAMPER') return { ok: false, reason: 'wrong_phase' };
   if (i === j) return { ok: false, reason: 'same_box' };
   if (!inRange(s, i) || !inRange(s, j)) return { ok: false, reason: 'out_of_range' };
@@ -143,7 +143,7 @@ function commitSwap(s, i, j) {
  * detect clock is shortened. Note the defender is NEVER told how many swaps
  * exist; that hidden count is what makes a 1-swap round a real bluff.
  */
-function accuse(s, i, j) {
+function accuse(s, { i, j }) {
   if (s.phase !== 'DETECT') return { ok: false, reason: 'wrong_phase' };
   if (i === j) return { ok: false, reason: 'same_box' };
   if (!inRange(s, i) || !inRange(s, j)) return { ok: false, reason: 'out_of_range' };
@@ -254,6 +254,17 @@ function result(s) {
   };
 }
 
+/**
+ * Which role may invoke which action. The room layer dispatches generically, so
+ * this table is the only place role permissions for this game are stated — and
+ * it is enforced server-side, where the client cannot reach it.
+ */
+function allow(type, role) {
+  if (type === 'commitSwap' || type === 'endTamperEarly') return role === 'attacker';
+  if (type === 'accuse') return role === 'defender';
+  return false;
+}
+
 module.exports = {
   id: 'swap',
   name: 'SWAP',
@@ -264,5 +275,6 @@ module.exports = {
   view,
   result,
   enterPhase,
+  allow,
   actions: { commitSwap, accuse, endTamperEarly },
 };

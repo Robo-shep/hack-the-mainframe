@@ -2,112 +2,110 @@
 
 const { ALL_IDS, get, meta } = require('./games/index.js');
 
-const TICK_HZ = 10;
+const DEFAULT_TICK_HZ = 10;
+const RESULT_HOLD_MS = 6000;
 
 /**
- * MATCH STRUCTURE
+ * ROLE-LOCKED TERMINALS.
  *
- * Each player attacks every registered game exactly once. The attacker for a
- * round also *picks* which of their remaining games to run, so initiative sits
- * with red — thematically correct, and a real sequencing decision because a
- * game is spent once you have attacked it.
+ * This is an exhibition piece, not a tournament. One laptop is permanently the
+ * red terminal, the other is permanently blue, and spectators rotate through
+ * the chairs. That removes every fairness problem the old match layer existed
+ * to solve: no alternating roles, no per-player game budgets, no margin
+ * tiebreak. Red attacks, blue defends, the scoreboard accumulates until
+ * somebody clears it.
  *
- * WHY EVERY PLAYER ATTACKS EVERY GAME:
- * The attacker is deliberately favoured. That is fine as long as both players
- * face identical conditions, because the role advantage then cancels in the
- * total. What does NOT cancel is variance, so rounds also carry a *margin* —
- * an attacker run is only ever compared against the other player's attacker
- * run on the same game, which drops role imbalance out of the ranking.
+ * Game modules still speak attacker/defender so they stay generic and
+ * standalone-testable. Terminal identity is a room-layer concern only.
  *
- * Phases: LOBBY -> PICK -> PLAY -> (PICK | OVER)
+ * Phases: WAITING -> MENU -> PLAY -> RESULT -> MENU
  */
-class Room {
-  constructor(code, io) {
-    this.code = code;
-    this.io = io;
-    this.players = [];            // [{ id, name, role }]
-    this.phase = 'LOBBY';
-    this.pickerIdx = 0;
+const ROLE = { red: 'attacker', blue: 'defender' };
+const TEAMS = ['red', 'blue'];
 
-    this.attacked = {};           // socketId -> Set<gameId>
-    this.points = {};             // round wins
-    this.margin = {};             // cumulative margin as attacker (tiebreak)
+class Room {
+  constructor(io) {
+    this.io = io;
+    this.sockets = { red: null, blue: null };
+    this.phase = 'WAITING';
+
+    this.score = { red: 0, blue: 0 };
+    this.rounds = 0;
     this.log = [];
 
     this.gameId = null;
     this.game = null;
     this.state = null;
-    this.timer = null;
+    this.result = null;
+
+    this.tickTimer = null;
+    this.resultTimer = null;
   }
 
-  get full() { return this.players.length >= 2; }
-  get picker() { return this.players[this.pickerIdx]; }
+  get ready() { return TEAMS.every((t) => this.sockets[t]); }
 
-  add(socket, name) {
-    if (this.full) return false;
-    this.players.push({ id: socket.id, name: name || `OPERATOR_${this.players.length + 1}` });
-    this.attacked[socket.id] = new Set();
-    this.points[socket.id] = 0;
-    this.margin[socket.id] = 0;
-    socket.join(this.code);
+  teamOf(socketId) {
+    return TEAMS.find((t) => this.sockets[t] === socketId) ?? null;
+  }
+
+  // ------------------------------------------------------------ occupancy
+
+  /**
+   * Claiming a terminal always succeeds and always evicts whoever held it.
+   *
+   * Reconnect is the common case here — a closed laptop lid fires `disconnect`
+   * late or not at all, so a returning client would otherwise find its own
+   * stale socket squatting the slot and be locked out of its own machine. At a
+   * public showcase, "last claim wins" is the only rule that cannot strand a
+   * terminal.
+   */
+  seat(socket, team) {
+    if (!TEAMS.includes(team)) return false;
+
+    const prev = this.sockets[team];
+    if (prev && prev !== socket.id) {
+      this.io.to(prev).emit('evicted');
+    }
+    this.sockets[team] = socket.id;
+
+    // A rejoin drops the client straight into whatever is already happening —
+    // mid-round included. Nothing about the running game is disturbed.
+    if (this.phase === 'WAITING' && this.ready) this.phase = 'MENU';
+    this.broadcast();
     return true;
   }
 
-  remove(socketId) {
-    this.players = this.players.filter((p) => p.id !== socketId);
-    this.stop();
-    this.phase = 'LOBBY';
-  }
+  release(socketId) {
+    const team = this.teamOf(socketId);
+    if (!team) return;
+    this.sockets[team] = null;
 
-  remaining(socketId) {
-    return ALL_IDS.filter((id) => !this.attacked[socketId]?.has(id));
-  }
-
-  // ------------------------------------------------------------ match flow
-
-  startMatch() {
-    if (!this.full) return;
-    this.pickerIdx = Math.random() < 0.5 ? 0 : 1;
-    this.toPick();
-  }
-
-  toPick() {
-    this.stop();
-    this.state = null;
-    this.game = null;
-    this.gameId = null;
-
-    if (this.remaining(this.picker.id).length === 0) {
-      const otherIdx = 1 - this.pickerIdx;
-      if (this.remaining(this.players[otherIdx].id).length > 0) {
-        this.pickerIdx = otherIdx;
-      } else {
-        return this.finish();
-      }
-    }
-
-    this.phase = 'PICK';
+    // Deliberately does NOT stop a running round. A round that finishes badly
+    // is recoverable; a frozen screen needs a human with a keyboard.
+    if (this.phase === 'MENU') this.phase = 'WAITING';
     this.broadcast();
   }
 
+  // ------------------------------------------------------------ round flow
+
   pick(socketId, gameId) {
-    if (this.phase !== 'PICK') return;
-    if (socketId !== this.picker.id) return;
-    if (!this.remaining(socketId).includes(gameId)) return;
+    if (this.phase !== 'MENU') return;
+    if (this.teamOf(socketId) !== 'red') return;   // the attacker chooses the vector
+    if (!ALL_IDS.includes(gameId)) return;
+
+    const mod = get(gameId);
+    if (!mod) return;
 
     this.gameId = gameId;
-    this.game = get(gameId);
-    this.attacked[socketId].add(gameId);
-
-    this.players[this.pickerIdx].role = 'attacker';
-    this.players[1 - this.pickerIdx].role = 'defender';
-
-    this.state = this.game.create();
+    this.game = mod;
+    this.state = mod.create();
+    this.result = null;
     this.phase = 'PLAY';
     this.broadcast();
 
-    this.stop();
-    this.timer = setInterval(() => this.tick(), 1000 / TICK_HZ);
+    const hz = mod.tickHz || DEFAULT_TICK_HZ;
+    this.stopTimers();
+    this.tickTimer = setInterval(() => this.tick(), 1000 / hz);
   }
 
   tick() {
@@ -115,125 +113,118 @@ class Room {
     this.game.tick(this.state);
     this.broadcast();
 
-    if (this.state.over && !this.state._banked) {
-      this.state._banked = true;
-      this.bank();
-      setTimeout(() => this.advance(), this.state.cfg.resolveMs);
-    }
+    if (this.state.over && this.phase === 'PLAY') this.toResult();
   }
 
-  bank() {
-    const r = this.game.result(this.state);
-    const atk = this.players[this.pickerIdx];
-    const def = this.players[1 - this.pickerIdx];
+  toResult() {
+    this.stopTimers();
+    this.phase = 'RESULT';
+    this.result = this.game.result(this.state);
+    this.rounds += 1;
 
-    if (r.winner === 'attacker') this.points[atk.id] += 1;
-    else if (r.winner === 'defender') this.points[def.id] += 1;
+    if (this.result.winner === 'attacker') this.score.red += 1;
+    else if (this.result.winner === 'defender') this.score.blue += 1;
 
-    // Margin is banked against the attacker only. That is what makes two
-    // attacker runs on the same game directly comparable.
-    this.margin[atk.id] += r.margin;
-
-    this.log.push({
+    this.log.unshift({
+      round: this.rounds,
       gameId: this.gameId,
-      attacker: atk.name,
-      winner: r.winner,
-      margin: Number(r.margin.toFixed(2)),
-      detail: r.detail,
+      winner: this.result.winner === 'attacker' ? 'red'
+            : this.result.winner === 'defender' ? 'blue' : 'draw',
+      detail: this.result.detail,
     });
+    this.log = this.log.slice(0, 12);
+
+    this.broadcast();
+
+    // A game that ends by entering its own reveal phase already carries the
+    // right hold time; anything else falls back to the room default.
+    const hold = this.state.cfg?.resolveMs ?? RESULT_HOLD_MS;
+    this.resultTimer = setTimeout(() => this.toMenu(), hold);
   }
 
-  advance() {
-    this.pickerIdx = 1 - this.pickerIdx;
-    const anyLeft = this.players.some((p) => this.remaining(p.id).length > 0);
-    if (!anyLeft) return this.finish();
-    this.toPick();
+  /** The universal escape hatch. Every screen must be able to reach this. */
+  toMenu() {
+    this.stopTimers();
+    this.gameId = null;
+    this.game = null;
+    this.state = null;
+    this.result = null;
+    this.phase = this.ready ? 'MENU' : 'WAITING';
+    this.broadcast();
   }
 
-  finish() {
-    this.stop();
-    this.phase = 'OVER';
-    const table = this.players.map((p) => ({
-      name: p.name,
-      points: this.points[p.id],
-      margin: Number(this.margin[p.id].toFixed(2)),
-    }));
-
-    const sorted = [...table].sort((a, b) => b.points - a.points || b.margin - a.margin);
-    const tied = sorted.length === 2 &&
-      sorted[0].points === sorted[1].points &&
-      sorted[0].margin === sorted[1].margin;
-
-    this.io.to(this.code).emit('match:over', {
-      table,
-      winner: tied ? null : sorted[0].name,
-      log: this.log,
-    });
+  resetScore(socketId) {
+    if (this.teamOf(socketId) !== 'red') return;
+    this.score = { red: 0, blue: 0 };
+    this.rounds = 0;
+    this.log = [];
+    this.broadcast();
   }
 
-  stop() {
-    if (this.timer) clearInterval(this.timer);
-    this.timer = null;
+  stopTimers() {
+    if (this.tickTimer) clearInterval(this.tickTimer);
+    if (this.resultTimer) clearTimeout(this.resultTimer);
+    this.tickTimer = null;
+    this.resultTimer = null;
   }
 
   // ------------------------------------------------------------ transport
 
-  /** Per-socket emit. Never broadcast raw state — visibility is per role. */
+  /**
+   * Per-socket emit. Never broadcast raw state — visibility is per role, and at
+   * a public showcase somebody will open devtools.
+   */
   broadcast() {
-    for (const p of this.players) {
+    for (const team of TEAMS) {
+      const id = this.sockets[team];
+      if (!id) continue;
+
       const payload = {
         phase: this.phase,
-        code: this.code,
-        you: p.name,
-        opponent: this.players.find((q) => q.id !== p.id)?.name ?? '—',
-        points: this.points[p.id],
-        margin: Number((this.margin[p.id] ?? 0).toFixed(2)),
-        roundNo: this.log.length + 1,
-        totalRounds: ALL_IDS.length * 2,
+        team,
+        role: ROLE[team],
+        link: { red: !!this.sockets.red, blue: !!this.sockets.blue },
+        score: this.score,
+        rounds: this.rounds,
         log: this.log,
+        games: ALL_IDS.map(meta),
       };
 
-      if (this.phase === 'PICK') {
-        payload.isPicker = p.id === this.picker.id;
-        payload.pickerName = this.picker.name;
-        payload.options = this.remaining(this.picker.id).map(meta);
-      }
-
-      if (this.phase === 'PLAY' && this.state) {
+      if (this.state) {
         payload.gameId = this.gameId;
-        payload.role = p.role;
-        payload.view = this.game.view(this.state, p.role);
+        payload.view = this.game.view(this.state, ROLE[team]);
       }
+      if (this.phase === 'RESULT') payload.result = this.result;
 
-      this.io.to(p.id).emit('state', payload);
+      this.io.to(id).emit('state', payload);
     }
   }
 
-  action(socketId, type, payload) {
-    const p = this.players.find((q) => q.id === socketId);
-    if (!p) return;
+  // ------------------------------------------------------------ intent
+
+  /** Clients send intent, never state. Everything is validated here. */
+  action(socketId, type, payload = {}) {
+    const team = this.teamOf(socketId);
+    if (!team) return;
+    const role = ROLE[team];
 
     if (type === 'pick') return this.pick(socketId, payload.gameId);
-    if (!this.state) return;
+    if (type === 'reset') return this.resetScore(socketId);
 
-    const a = this.game.actions;
-    if (type === 'swap' && p.role === 'attacker') a.commitSwap(this.state, payload.i, payload.j);
-    if (type === 'accuse' && p.role === 'defender') a.accuse(this.state, payload.i, payload.j);
-    if (type === 'done' && p.role === 'attacker') a.endTamperEarly(this.state);
+    // Red can bail out of a live round, and either side can skip the result
+    // hold. A queue of people waiting is the reason both of these exist.
+    if (type === 'abort' && team === 'red' && this.phase === 'PLAY') return this.toMenu();
+    if (type === 'continue' && this.phase === 'RESULT') return this.toMenu();
 
+    if (this.phase !== 'PLAY' || !this.state) return;
+
+    const handler = this.game.actions[type];
+    if (!handler) return;
+    if (!this.game.allow(type, role)) return;
+
+    handler(this.state, payload, role);
     this.broadcast();
   }
 }
 
-const rooms = new Map();
-
-function makeCode() {
-  let c;
-  do {
-    c = Array.from({ length: 4 }, () =>
-      'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[Math.floor(Math.random() * 32)]).join('');
-  } while (rooms.has(c));
-  return c;
-}
-
-module.exports = { Room, rooms, makeCode };
+module.exports = { Room, ROLE, TEAMS };
