@@ -15,15 +15,20 @@
  */
 
 const swap = require('./swap.js');
+const hunt = require('./hunt.js');
 
 const REGISTRY = {
   swap: {
     mod: swap,
-    label: 'SWAP',
-    tagline: 'move packets on the bus without the audit noticing',
+    label: 'swap',
+    tagline: 'packet bus tampering',
   },
-  // breach: { mod: require('./breach.js'), label: 'BREACH', tagline: '...' },
-  // hunt:   { mod: require('./hunt.js'),   label: 'HUNT',   tagline: '...' },
+  hunt: {
+    mod: hunt,
+    label: 'hunt',
+    tagline: 'passive evasion',
+  },
+  // breach: { mod: require('./breach.js'), label: 'breach', tagline: 'perimeter penetration' },
 };
 
 const ALL_IDS = Object.keys(REGISTRY);

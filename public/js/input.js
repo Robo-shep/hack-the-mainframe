@@ -58,8 +58,14 @@ export class Input {
 
   /**
    * Call once per animation frame. Returns a frame-local snapshot:
-   *   { dx, dy, confirm, cancel, pad }
-   * dx/dy are -1/0/1 discrete steps already rate-limited.
+   *   { dx, dy, rx, ry, confirm, cancel, confirmHeld, cancelHeld, pad }
+   *
+   * dx/dy are -1/0/1 discrete steps, rate-limited for menus and grids.
+   * rx/ry are the same direction *unthrottled*, for anything that moves
+   * continuously — a walker or a free crosshair, where key-repeat would turn
+   * smooth motion into a stutter.
+   * confirm/cancel are edges; confirmHeld/cancelHeld are levels, needed by
+   * hold-to-act interactions like HUNT's inspect.
    */
   poll(now = performance.now()) {
     const pad = this._pad();
@@ -95,7 +101,13 @@ export class Input {
     }
     this.pressedThisFrame.clear();
 
-    return { dx, dy, confirm, cancel, pad: this.padConnected };
+    // --- buttons: level, for hold-to-act
+    const confirmHeld =
+      this.keys.has('Space') || this.keys.has('Enter') || !!pad?.buttons[0]?.pressed;
+    const cancelHeld =
+      this.keys.has('Escape') || this.keys.has('Backspace') || !!pad?.buttons[1]?.pressed;
+
+    return { dx, dy, rx, ry, confirm, cancel, confirmHeld, cancelHeld, pad: this.padConnected };
   }
 
   _repeat(axis, raw, now) {

@@ -3,6 +3,7 @@
 import { Net } from './net.js';
 import { Input } from './input.js';
 import { SwapView } from './games/swap.js';
+import { HuntView } from './games/hunt.js';
 
 const $ = (s) => document.querySelector(s);
 const net = new Net();
@@ -11,6 +12,7 @@ const input = new Input();
 /** Renderer registry — mirrors server/games/index.js */
 const VIEWS = {
   swap: (canvas, n) => new SwapView(canvas, n),
+  hunt: (canvas, n) => new HuntView(canvas, n),
 };
 
 const SCREENS = ['noteam', 'waiting', 'menu', 'game', 'result'];
