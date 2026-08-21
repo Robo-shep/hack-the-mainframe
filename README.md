@@ -78,7 +78,7 @@ and at a showcase that is the expensive failure.
 
 ### SWAP — packet bus tampering
 
-Ten boxes on a bus, each with a glyph and a 4-character hex id.
+Six boxes on a bus, each with a glyph and a 4-character hex id.
 
 | Phase | | Red | Blue |
 |---|---|---|---|
@@ -98,6 +98,12 @@ hunting for three changes that were never made.
 
 Difficulty dial: `confusablePairs`, pairs sharing shape and colour that differ
 only by hex id. Lower it if blue never wins.
+
+Two constraints tie to `boxCount` and are enforced in code: `confusablePairs`
+must stay under half the board, or every glyph has a twin and the round becomes
+a pure hex-id memory test; and `maxSwaps` must too, or blue who finds all but
+one swap gets the last one by deduction — the only remaining boxes must be the
+pair.
 
 ### BREACH — perimeter penetration
 

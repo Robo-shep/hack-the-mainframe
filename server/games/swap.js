@@ -18,9 +18,28 @@
  */
 
 const CONFIG = {
-  boxCount: 10,
-  maxSwaps: 3,
-  confusablePairs: 3,     // pairs sharing shape+colour, differing only by hex id
+  boxCount: 6,
+
+  /**
+   * Two, not three, because the budget has to stay below boxCount/2.
+   *
+   * At 6 boxes, three disjoint swaps consume every box on the bus. Blue who
+   * finds two pairs then gets the third for free — the two remaining boxes are
+   * the only pair left, so the last swap is deducible rather than detected.
+   * Keeping the budget under half the board means finding a pair still leaves
+   * several candidates and every accusation has to be earned.
+   */
+  maxSwaps: 2,
+
+  /**
+   * Pairs sharing shape+colour, differing only by hex id. THE difficulty dial.
+   *
+   * Must stay well under boxCount/2: at exactly half, every item on the bus has
+   * a twin, the glyphs stop carrying any signal at all, and the round collapses
+   * into a pure hex-id memory test. At 6 boxes, 2 leaves two unique glyphs as
+   * anchors while still giving red a genuinely near-invisible swap to make.
+   */
+  confusablePairs: 2,
   memoriseMs: 10000,
   tamperMs: 15000,
   detectMs: 20000,
@@ -28,7 +47,16 @@ const CONFIG = {
   resolveMs: 6000,
 };
 
-const SHAPES = ['square', 'circle', 'triangle', 'diamond', 'hex'];
+/**
+ * Chosen for silhouette, not variety. The previous set had square/diamond (the
+ * same outline rotated) and circle/hex (indistinguishable once small), so two
+ * of the five glyphs were doing no work — blue could not use them as anchors
+ * under time pressure, which quietly pushed every round toward the hex ids.
+ * These five read apart at a glance and from three feet away.
+ *
+ * Must stay in sync with drawShape() in public/js/games/swap.js.
+ */
+const SHAPES = ['circle', 'square', 'triangle', 'cross', 'star'];
 const COLORS = ['#ff4d5a', '#4dd2ff', '#ffc247', '#8b5cf6', '#3ddc84'];
 
 // ---------------------------------------------------------------- helpers
@@ -56,12 +84,15 @@ function shuffle(arr) {
  */
 function makeItems(cfg) {
   const items = [];
+  // A board where every item has a twin has no glyph signal left, so clamp
+  // rather than trust the config.
+  const pairs = Math.min(cfg.confusablePairs, Math.floor(cfg.boxCount / 2) - 1);
   const combos = shuffle(
     SHAPES.flatMap((s) => COLORS.map((c) => ({ shape: s, color: c })))
   );
 
   let ci = 0;
-  for (let p = 0; p < cfg.confusablePairs; p++) {
+  for (let p = 0; p < pairs; p++) {
     const combo = combos[ci++];
     items.push({ ...combo, id: hexId() });
     items.push({ ...combo, id: hexId() });
@@ -270,6 +301,7 @@ module.exports = {
   name: 'SWAP',
   roles: ['attacker', 'defender'],
   CONFIG,
+  SHAPES,
   create,
   tick,
   view,

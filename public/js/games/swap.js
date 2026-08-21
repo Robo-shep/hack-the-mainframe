@@ -146,7 +146,7 @@ export class SwapView {
 
     const n = v.items.length;
     const gap = 12;
-    const boxW = Math.min(104, (w - 56 - gap * (n - 1)) / n);
+    const boxW = Math.min(148, (w - 56 - gap * (n - 1)) / n);
     const boxH = boxW * 1.3;
     const x0 = (w - (n * boxW + (n - 1) * gap)) / 2;
     const y0 = h / 2 - boxH / 2;
@@ -252,11 +252,11 @@ export class SwapView {
 
     const cx = x + w / 2, cy = y - lift + h / 2 - 9;
     ctx.fillStyle = item.color;
-    drawShape(ctx, item.shape, cx, cy, w * 0.22);
+    drawShape(ctx, item.shape, cx, cy, w * 0.25, palette.bg);
 
     // The hex id is the only thing separating a confusable pair, so it is
     // always mono and always legible regardless of team.
-    ctx.font = s.data(12);
+    ctx.font = s.data(13);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'alphabetic';
     ctx.fillStyle = palette.mute;
@@ -358,21 +358,80 @@ function roundRect(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
-function drawShape(ctx, shape, cx, cy, r) {
+/**
+ * Glyphs are the anchor blue memorises, so they have to survive being read at a
+ * glance from three feet away. Two things matter more than detail:
+ *
+ *   SILHOUETTE — the five shapes differ in outline, not in ornament. The old
+ *   set paired square with diamond (one outline rotated) and circle with hex
+ *   (identical once small), so two glyphs carried no information.
+ *
+ *   OPTICAL SIZE — a triangle inscribed in radius r covers well under half the
+ *   area of a square at the same r, so drawing them at a shared radius makes
+ *   some glyphs read as small rather than as different. Each shape is scaled to
+ *   land at roughly the same visual weight.
+ *
+ * Must stay in sync with SHAPES in server/games/swap.js.
+ */
+/* Solved by rasterising the shapes and counting filled pixels, not by eye.
+   Matching areas exactly would push the triangle and star to ~1.53 and make
+   their bounding boxes half again as wide as the circle's, which reads as
+   oversized rather than equal — perceived size follows both area and extent.
+   These sit about 80% of the way there. */
+const GLYPH_SCALE = {
+  circle: 1,
+  square: 0.9,
+  triangle: 1.40,
+  cross: 1.15,
+  star: 1.42,
+};
+
+function drawShape(ctx, shape, cx, cy, r0, rim) {
+  const r = r0 * (GLYPH_SCALE[shape] ?? 1);
   ctx.beginPath();
-  if (shape === 'circle') ctx.arc(cx, cy, r, 0, Math.PI * 2);
-  else if (shape === 'square') ctx.rect(cx - r, cy - r, r * 2, r * 2);
-  else if (shape === 'triangle') {
-    ctx.moveTo(cx, cy - r); ctx.lineTo(cx + r, cy + r); ctx.lineTo(cx - r, cy + r);
-  } else if (shape === 'diamond') {
-    ctx.moveTo(cx, cy - r); ctx.lineTo(cx + r, cy); ctx.lineTo(cx, cy + r); ctx.lineTo(cx - r, cy);
-  } else {
-    for (let k = 0; k < 6; k++) {
-      const a = (Math.PI / 3) * k - Math.PI / 2;
+
+  if (shape === 'square') {
+    ctx.rect(cx - r, cy - r, r * 2, r * 2);
+
+  } else if (shape === 'triangle') {
+    // Vertices on the circumcircle, so the centroid sits on (cx, cy) instead of
+    // the shape hanging below its box like an isoceles drawn corner-to-corner.
+    for (let k = 0; k < 3; k++) {
+      const a = -Math.PI / 2 + k * (Math.PI * 2 / 3);
       const px = cx + r * Math.cos(a), py = cy + r * Math.sin(a);
       k ? ctx.lineTo(px, py) : ctx.moveTo(px, py);
     }
+
+  } else if (shape === 'cross') {
+    const t = r * 0.38;                 // arm half-width
+    const pts = [
+      [-t, -r], [t, -r], [t, -t], [r, -t], [r, t], [t, t],
+      [t, r], [-t, r], [-t, t], [-r, t], [-r, -t], [-t, -t],
+    ];
+    pts.forEach(([px, py], k) =>
+      k ? ctx.lineTo(cx + px, cy + py) : ctx.moveTo(cx + px, cy + py));
+
+  } else if (shape === 'star') {
+    const inner = r * 0.53;
+    for (let k = 0; k < 10; k++) {
+      const a = -Math.PI / 2 + k * Math.PI / 5;
+      const rad = k % 2 ? inner : r;
+      const px = cx + rad * Math.cos(a), py = cy + rad * Math.sin(a);
+      k ? ctx.lineTo(px, py) : ctx.moveTo(px, py);
+    }
+
+  } else {
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
   }
+
   ctx.closePath();
   ctx.fill();
+
+  // A rim in the page background separates the glyph from the box fill, which
+  // matters most for the darker colours on the red terminal.
+  if (rim) {
+    ctx.strokeStyle = rim;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  }
 }

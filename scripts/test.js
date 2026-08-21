@@ -121,13 +121,12 @@ test('a round banks exactly one point and returns to the menu', () => {
   swap.enterPhase(r.state, 'TAMPER');
   r.action('R', 'commitSwap', { i: 0, j: 1 });
   r.action('R', 'commitSwap', { i: 2, j: 3 });
-  r.action('R', 'commitSwap', { i: 4, j: 5 });
   swap.enterPhase(r.state, 'DETECT');
-  r.action('B', 'accuse', { i: 0, j: 1 });
+  r.action('B', 'accuse', { i: 0, j: 2 });     // wrong pair
   swap.enterPhase(r.state, 'RESOLVE');
   r.tick();
   assert.equal(r.phase, 'RESULT');
-  assert.equal(r.score.red, 1, '2 undetected beats 1 caught');
+  assert.equal(r.score.red, 1, '2 undetected, none caught');
   assert.equal(r.rounds, 1);
   r.action('R', 'continue', {});
   assert.equal(r.phase, 'MENU');
@@ -156,10 +155,35 @@ test('swaps must be disjoint and within budget', () => {
   const s = swap.create();
   swap.enterPhase(s, 'TAMPER');
   assert.equal(swap.actions.commitSwap(s, { i: 0, j: 1 }).ok, true);
-  assert.equal(swap.actions.commitSwap(s, { i: 1, j: 4 }).ok, false, 'a box may only move once');
+  assert.equal(swap.actions.commitSwap(s, { i: 1, j: 4 }).reason, 'box_already_swapped');
   assert.equal(swap.actions.commitSwap(s, { i: 2, j: 3 }).ok, true);
-  assert.equal(swap.actions.commitSwap(s, { i: 4, j: 5 }).ok, true);
-  assert.equal(swap.actions.commitSwap(s, { i: 6, j: 7 }).ok, false, 'budget spent');
+  assert.equal(swap.actions.commitSwap(s, { i: 4, j: 5 }).reason, 'budget_spent',
+    'a legal disjoint pair still refused once the budget is gone');
+  assert.equal(swap.actions.commitSwap(s, { i: 0, j: 99 }).reason, 'out_of_range');
+});
+
+test('the bus keeps unique glyphs as anchors', () => {
+  const s = swap.create();
+  const counts = {};
+  for (const it of s.original) {
+    const k = `${it.shape}|${it.color}`;
+    counts[k] = (counts[k] || 0) + 1;
+  }
+  const unique = Object.values(counts).filter((n) => n === 1).length;
+  assert.ok(unique >= 2,
+    'with every glyph twinned the round collapses into a pure hex-id memory test');
+  assert.ok(s.cfg.maxSwaps < s.cfg.boxCount / 2,
+    'a budget at half the board makes the last swap deducible rather than detected');
+  assert.equal(new Set(s.original.map((i) => i.id)).size, s.cfg.boxCount,
+    'hex ids must be unique or a confusable pair is genuinely indistinguishable');
+});
+
+test('server shapes and client glyphs are in sync', () => {
+  const src = require('fs').readFileSync(__dirname + '/../public/js/games/swap.js', 'utf8');
+  const block = src.match(/const GLYPH_SCALE = \{([\s\S]*?)\};/)[1];
+  const client = [...block.matchAll(/^\s*(\w+):/gm)].map((m) => m[1]).sort();
+  assert.deepEqual(client, [...swap.SHAPES].sort(),
+    'a shape the renderer does not know silently falls back to a circle');
 });
 
 test('blue is blind during TAMPER and never receives the swap list', () => {
@@ -189,7 +213,8 @@ test('a wrong accusation costs time', () => {
   swap.actions.commitSwap(s, { i: 0, j: 1 });
   swap.enterPhase(s, 'DETECT');
   const before = s.phaseEndsAt;
-  swap.actions.accuse(s, { i: 5, j: 6 });
+  const r = swap.actions.accuse(s, { i: 4, j: 5 });
+  assert.equal(r.correct, false);
   assert.equal(before - s.phaseEndsAt, s.cfg.wrongGuessPenaltyMs);
 });
 
