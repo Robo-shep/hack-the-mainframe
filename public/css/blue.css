@@ -211,15 +211,8 @@
   50%      { opacity: .55; box-shadow: 0 0 0 5px rgba(255, 77, 90, 0); }
 }
 
-/* A wrong call shakes the card. Cheap, and it reads instantly from across a
-   room — which is the whole job of feedback at a showcase. */
-[data-team="blue"] .shake { animation: shake 320ms cubic-bezier(.36, .07, .19, .97); }
-@keyframes shake {
-  10%, 90% { transform: translateX(-2px); }
-  20%, 80% { transform: translateX(4px); }
-  30%, 50%, 70% { transform: translateX(-7px); }
-  40%, 60% { transform: translateX(7px); }
-}
+/* Wrong-guess shake lives in the canvas renderer, not here: the thing that
+   should shake is the accused box, and the boxes are drawn, not DOM. */
 
 /* --------------------------------------------------------------- stats */
 

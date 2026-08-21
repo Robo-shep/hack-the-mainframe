@@ -1,31 +1,87 @@
 'use strict';
 
+import { palette, font } from '../theme.js';
+
 /**
  * SWAP renderer.
  *
  * Interaction model is identical for both roles: move a cursor along the row,
  * CONFIRM to mark a box, CONFIRM a second box to commit the pair. CANCEL clears
  * the mark. One cursor, two buttons — maps to a gamepad without translation.
+ *
+ * PRESENTATION FORKS, LOGIC DOES NOT.
+ * Everything that differs between the two terminals lives in the STYLE table
+ * below and in the palette read out of CSS. There is no `if (team === 'red')`
+ * anywhere in the drawing code, because the moment there is, the two designs
+ * start drifting apart and every later change has to be made twice.
  */
+
+const STYLE = {
+  red: {
+    radius: 0,            // a shell does not have rounded corners
+    boxLift: 0,
+    arcTimer: false,      // raw numbers, no ornament
+    glow: 0.32,
+    trackId: true,        // slot indices shown as raw octal-ish counters
+    label: (s) => font(600, s, true),
+    data:  (s) => font(600, s, true),
+  },
+  blue: {
+    radius: 8,
+    boxLift: 3,
+    arcTimer: true,       // a depleting arc, not a number
+    glow: 0,
+    trackId: false,
+    label: (s) => font(600, s, false),
+    data:  (s) => font(600, s, true),
+  },
+};
+
+const SHAKE_MS = 320;
 
 export class SwapView {
   constructor(canvas, net) {
     this.c = canvas;
     this.ctx = canvas.getContext('2d');
     this.net = net;
+    this.s = STYLE[palette.team] || STYLE.red;
+
     this.cursor = 0;
     this.marked = null;
     this.data = null;
-    this.flash = null;
+
+    this.phaseMax = 0;      // for the depleting arc — see setState
+    this.shakeAt = 0;
+    this.shakePair = null;
+    this.prevGuesses = 0;
   }
 
   setState(payload) {
-    const prevPhase = this.data?.view.phase;
+    const prev = this.data?.view;
+    const v = payload.view;
     this.data = payload;
-    if (prevPhase !== payload.view.phase) {
+
+    if (prev?.phase !== v.phase) {
       this.cursor = 0;
       this.marked = null;
+      // The first packet of a phase is within one tick of its start, so this is
+      // a good enough denominator for the arc. The DETECT clock can also be cut
+      // by a penalty, which makes the ring visibly snap shorter — that is
+      // feedback worth having, not a bug to smooth over.
+      this.phaseMax = v.msLeft || 1;
     }
+    if (v.msLeft > this.phaseMax) this.phaseMax = v.msLeft;
+
+    // A wrong accusation shakes the two boxes it named.
+    const guesses = v.guesses || [];
+    if (guesses.length > this.prevGuesses) {
+      const latest = guesses[guesses.length - 1];
+      if (!latest.correct) {
+        this.shakeAt = performance.now();
+        this.shakePair = latest.pair;
+      }
+    }
+    this.prevGuesses = guesses.length;
   }
 
   /**
@@ -37,13 +93,8 @@ export class SwapView {
   handle(inp) {
     if (!this.data) return false;
     const v = this.data.view;
-    const role = this.data.role;
     const n = v.boxCount;
-
-    const interactive =
-      (v.phase === 'TAMPER' && role === 'attacker') ||
-      (v.phase === 'DETECT' && role === 'defender');
-    if (!interactive) return false;
+    if (!this.isInteractive()) return false;
 
     if (inp.dx) this.cursor = (this.cursor + inp.dx + n) % n;
 
@@ -61,12 +112,19 @@ export class SwapView {
       } else {
         const type = v.phase === 'TAMPER' ? 'commitSwap' : 'accuse';
         this.net.send(type, { i: this.marked, j: this.cursor });
-        this.flash = { at: performance.now(), pair: [this.marked, this.cursor] };
         this.marked = null;
       }
     }
 
     return consumedCancel;
+  }
+
+  isInteractive() {
+    const v = this.data?.view;
+    if (!v) return false;
+    const role = this.data.role;
+    return (v.phase === 'TAMPER' && role === 'attacker') ||
+           (v.phase === 'DETECT' && role === 'defender');
   }
 
   // ------------------------------------------------------------ drawing
@@ -82,169 +140,208 @@ export class SwapView {
     if (!this.data) return;
     const v = this.data.view;
 
-    this.drawHeader(w, h);
+    this.drawHeader(w);
 
-    if (!v.items) {
-      this.drawBlind(w, h);
-      return;
-    }
+    if (!v.items) { this.drawBlind(w, h); return; }
 
     const n = v.items.length;
-    const pad = 24;
-    const gap = 10;
-    const boxW = Math.min(96, (w - pad * 2 - gap * (n - 1)) / n);
-    const boxH = boxW * 1.25;
-    const totalW = n * boxW + (n - 1) * gap;
-    const x0 = (w - totalW) / 2;
+    const gap = 12;
+    const boxW = Math.min(104, (w - 56 - gap * (n - 1)) / n);
+    const boxH = boxW * 1.3;
+    const x0 = (w - (n * boxW + (n - 1) * gap)) / 2;
     const y0 = h / 2 - boxH / 2;
 
     for (let i = 0; i < n; i++) {
       this.drawBox(v.items[i], x0 + i * (boxW + gap), y0, boxW, boxH, i);
     }
 
-    if (v.phase === 'RESOLVE') this.drawResolve(w, h, x0, y0, boxW, boxH, gap);
+    if (v.phase === 'RESOLVE') this.drawResolve(w, h, x0, y0, boxW, gap);
     else this.drawHint(w, h);
   }
 
   drawHeader(w) {
-    const { ctx } = this;
+    const { ctx, s } = this;
     const d = this.data, v = d.view;
-    const secs = (v.msLeft / 1000).toFixed(1);
-    const isAtk = d.role === 'attacker';
-    const roleColor = isAtk ? '#ff4d5a' : '#4dd2ff';
 
-    ctx.font = '600 13px ui-monospace, monospace';
     ctx.textBaseline = 'top';
-
-    ctx.fillStyle = roleColor;
     ctx.textAlign = 'left';
-    ctx.fillText(isAtk ? '◤ RED TEAM — TAMPER' : '◥ BLUE TEAM — AUDIT', 24, 20);
 
-    ctx.fillStyle = '#6b7a8f';
-    ctx.fillText(`ROUND ${d.rounds + 1}   RED ${d.score.red}   BLUE ${d.score.blue}`, 24, 42);
+    ctx.font = s.label(15);
+    ctx.fillStyle = palette.accent;
+    if (s.glow) { ctx.shadowColor = palette.accent; ctx.shadowBlur = 10 * s.glow; }
+    ctx.fillText(d.role === 'attacker' ? 'RED TEAM — TAMPER' : 'BLUE TEAM — AUDIT', 28, 22);
+    ctx.shadowBlur = 0;
 
-    ctx.textAlign = 'right';
-    ctx.fillStyle = v.msLeft < 5000 ? '#ffc247' : '#6b7a8f';
-    ctx.font = '600 28px ui-monospace, monospace';
-    ctx.fillText(secs, w - 24, 20);
+    ctx.font = s.data(13);
+    ctx.fillStyle = palette.dim;
+    ctx.fillText(`ROUND ${d.rounds + 1}   RED ${d.score.red}   BLUE ${d.score.blue}`, 28, 46);
 
-    ctx.font = '600 12px ui-monospace, monospace';
-    ctx.fillStyle = '#6b7a8f';
-    ctx.fillText(v.phase, w - 24, 52);
-
-    if (v.phase === 'TAMPER' && this.data.role === 'attacker') {
-      ctx.fillStyle = '#ff4d5a';
-      ctx.fillText(`SWAPS LEFT ${v.swapsLeft}`, w - 24, 70);
+    if (v.phase === 'TAMPER' && d.role === 'attacker') {
+      ctx.fillStyle = palette.accent;
+      ctx.fillText(`SWAPS LEFT ${v.swapsLeft}`, 28, 66);
     }
+
+    if (s.arcTimer) this.drawArc(w - 62, 46, v);
+    else this.drawDigits(w - 28, v);
+  }
+
+  /** Red: the raw number, because a shell prints numbers. */
+  drawDigits(x, v) {
+    const { ctx, s } = this;
+    const low = v.msLeft < 5000;
+    ctx.textAlign = 'right';
+    ctx.fillStyle = low ? palette.warn : palette.mute;
+    ctx.font = s.data(34);
+    ctx.fillText((v.msLeft / 1000).toFixed(1), x, 18);
+    ctx.font = s.data(12);
+    ctx.fillStyle = palette.dim;
+    ctx.fillText(v.phase, x, 58);
+  }
+
+  /** Blue: a depleting arc, because the dashboard never shows you the raw thing. */
+  drawArc(cx, cy, v) {
+    const { ctx, s } = this;
+    const r = 26;
+    const frac = Math.max(0, Math.min(1, v.msLeft / this.phaseMax));
+    const low = v.msLeft < 5000;
+
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = palette.line;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = low ? palette.warn : palette.accent;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + frac * Math.PI * 2);
+    ctx.stroke();
+    ctx.lineCap = 'butt';
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = s.data(15);
+    ctx.fillStyle = low ? palette.warn : palette.ink;
+    ctx.fillText(Math.ceil(v.msLeft / 1000), cx, cy + 1);
+
+    ctx.textBaseline = 'top';
+    ctx.font = s.label(11);
+    ctx.fillStyle = palette.dim;
+    ctx.fillText(v.phase, cx, cy + r + 8);
   }
 
   drawBox(item, x, y, w, h, idx) {
-    const { ctx } = this;
+    const { ctx, s } = this;
     const v = this.data.view;
     const isCursor = this.isInteractive() && idx === this.cursor;
     const isMarked = idx === this.marked;
 
-    ctx.fillStyle = '#0d1520';
-    ctx.strokeStyle = isMarked ? '#ffc247' : isCursor ? '#e8eef7' : '#233046';
-    ctx.lineWidth = isMarked || isCursor ? 2 : 1;
-    roundRect(ctx, x, y, w, h, 4);
-    ctx.fill(); ctx.stroke();
+    // Wrong-guess shake, applied to the two boxes that were named.
+    const age = performance.now() - this.shakeAt;
+    if (this.shakePair?.includes(idx) && age < SHAKE_MS) {
+      x += Math.sin(age / SHAKE_MS * Math.PI * 6) * 7 * (1 - age / SHAKE_MS);
+    }
 
-    // glyph
-    const cx = x + w / 2, cy = y + h / 2 - 8, r = w * 0.22;
+    const lift = isCursor ? s.boxLift : 0;
+    ctx.fillStyle = palette.bg2;
+    ctx.strokeStyle = isMarked ? palette.warn : isCursor ? palette.accent : palette.line;
+    ctx.lineWidth = (isMarked || isCursor) ? 2 : 1;
+    roundRect(ctx, x, y - lift, w, h, s.radius);
+    ctx.fill();
+    ctx.stroke();
+
+    const cx = x + w / 2, cy = y - lift + h / 2 - 9;
     ctx.fillStyle = item.color;
-    drawShape(ctx, item.shape, cx, cy, r);
+    drawShape(ctx, item.shape, cx, cy, w * 0.22);
 
-    // hex id — the only thing separating a confusable pair
-    ctx.font = '600 11px ui-monospace, monospace';
+    // The hex id is the only thing separating a confusable pair, so it is
+    // always mono and always legible regardless of team.
+    ctx.font = s.data(12);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'alphabetic';
-    ctx.fillStyle = '#8b9bb4';
-    ctx.fillText(item.id, cx, y + h - 12);
+    ctx.fillStyle = palette.mute;
+    ctx.fillText(item.id, cx, y - lift + h - 13);
 
-    // slot index
-    ctx.font = '600 9px ui-monospace, monospace';
-    ctx.fillStyle = '#3a4a63';
-    ctx.fillText(String(idx + 1).padStart(2, '0'), cx, y + 14);
+    ctx.font = s.data(10);
+    ctx.fillStyle = palette.dim;
+    ctx.fillText(s.trackId ? String(idx + 1).padStart(2, '0') : String(idx + 1),
+                 cx, y - lift + 16);
+    ctx.textBaseline = 'top';
 
     if (v.phase === 'DETECT' || v.phase === 'RESOLVE') {
       const g = (v.guesses || []).find((q) => q.pair.includes(idx));
       if (g) {
-        ctx.strokeStyle = g.correct ? '#3ddc84' : '#ff4d5a';
+        ctx.strokeStyle = g.correct ? palette.ok : palette.alert;
         ctx.lineWidth = 2;
-        roundRect(ctx, x - 3, y - 3, w + 6, h + 6, 6);
+        roundRect(ctx, x - 4, y - lift - 4, w + 8, h + 8, s.radius ? s.radius + 3 : 0);
         ctx.stroke();
       }
     }
   }
 
   drawBlind(w, h) {
-    const { ctx } = this;
+    const { ctx, s } = this;
     ctx.textAlign = 'center';
-    ctx.fillStyle = '#233046';
-    ctx.font = '600 15px ui-monospace, monospace';
-    ctx.fillText('BUS LOCKED — RED TEAM HAS CONTROL', w / 2, h / 2);
-    ctx.fillStyle = '#3a4a63';
-    ctx.font = '400 12px ui-monospace, monospace';
-    ctx.fillText('you will not be told how many packets were moved', w / 2, h / 2 + 24);
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = palette.mute;
+    ctx.font = s.label(17);
+    ctx.fillText('BUS LOCKED — RED TEAM HAS CONTROL', w / 2, h / 2 - 12);
+    ctx.fillStyle = palette.dim;
+    ctx.font = s.label(14);
+    ctx.fillText('you will not be told how many packets were moved', w / 2, h / 2 + 14);
+    ctx.textBaseline = 'top';
   }
 
   drawHint(w, h) {
-    const { ctx } = this;
+    const { ctx, s } = this;
     const v = this.data.view, role = this.data.role;
     let msg = '';
     if (v.phase === 'MEMORISE') msg = 'MEMORISE THE BUS — position, glyph, and hex id';
     else if (v.phase === 'TAMPER') msg = role === 'attacker'
-      ? 'A on two boxes to swap them · a box may only be swapped once'
+      ? 'CONFIRM on two boxes to swap them · a box may only be swapped once'
       : '';
     else if (v.phase === 'DETECT') msg = role === 'defender'
-      ? 'A on two boxes to accuse a swap · wrong costs 4 seconds'
+      ? 'CONFIRM on two boxes to accuse a swap · wrong costs 4 seconds'
       : 'watching the audit';
 
     ctx.textAlign = 'center';
-    ctx.fillStyle = '#4a5a75';
-    ctx.font = '400 12px ui-monospace, monospace';
-    ctx.fillText(msg, w / 2, h - 32);
+    ctx.fillStyle = palette.dim;
+    ctx.font = s.label(14);
+    ctx.fillText(msg, w / 2, h - 44);
   }
 
-  drawResolve(w, h, x0, y0, boxW, boxH, gap) {
-    const { ctx } = this;
+  drawResolve(w, h, x0, y0, boxW, gap) {
+    const { ctx, s } = this;
     const v = this.data.view;
 
-    // draw arcs over the true swaps
     for (const [i, j] of v.swaps) {
       const xi = x0 + i * (boxW + gap) + boxW / 2;
       const xj = x0 + j * (boxW + gap) + boxW / 2;
-      const yTop = y0 - 14;
-      ctx.strokeStyle = '#ffc247';
-      ctx.lineWidth = 1.5;
+      const yTop = y0 - 16;
+      ctx.strokeStyle = palette.warn;
+      ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.moveTo(xi, yTop);
-      ctx.quadraticCurveTo((xi + xj) / 2, yTop - 46, xj, yTop);
+      ctx.quadraticCurveTo((xi + xj) / 2, yTop - 50, xj, yTop);
       ctx.stroke();
     }
 
     ctx.textAlign = 'center';
-    ctx.font = '600 16px ui-monospace, monospace';
-    ctx.fillStyle = v.winner === 'attacker' ? '#ff4d5a' : v.winner === 'defender' ? '#4dd2ff' : '#8b9bb4';
-    const line = v.winner === 'draw'
-      ? 'SPLIT'
-      : v.winner === 'attacker' ? 'RED TEAM SLIPPED THROUGH' : 'BLUE TEAM CAUGHT IT';
-    ctx.fillText(line, w / 2, h - 60);
+    ctx.font = s.label(19);
+    ctx.fillStyle = v.winner === 'attacker' ? palette.alert
+                  : v.winner === 'defender' ? palette.accent : palette.mute;
+    ctx.fillText(
+      v.winner === 'draw' ? 'SPLIT'
+      : v.winner === 'attacker' ? 'RED TEAM SLIPPED THROUGH' : 'BLUE TEAM CAUGHT IT',
+      w / 2, h - 74
+    );
 
-    ctx.font = '400 12px ui-monospace, monospace';
-    ctx.fillStyle = '#6b7a8f';
+    ctx.font = s.data(14);
+    ctx.fillStyle = palette.mute;
     ctx.fillText(
       `${v.swaps.length} swap(s) · ${v.found.length} caught · red +${v.score.attacker} blue +${v.score.defender}`,
-      w / 2, h - 36
+      w / 2, h - 46
     );
-  }
-
-  isInteractive() {
-    const v = this.data?.view;
-    if (!v) return false;
-    return (v.phase === 'TAMPER' && this.data.role === 'attacker') ||
-           (v.phase === 'DETECT' && this.data.role === 'defender');
   }
 }
 
@@ -252,6 +349,7 @@ export class SwapView {
 
 function roundRect(ctx, x, y, w, h, r) {
   ctx.beginPath();
+  if (!r) { ctx.rect(x, y, w, h); return; }
   ctx.moveTo(x + r, y);
   ctx.arcTo(x + w, y, x + w, y + h, r);
   ctx.arcTo(x + w, y + h, x, y + h, r);
