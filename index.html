@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HACK THE MAINFRAME</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<div class="scanlines" aria-hidden="true"></div>
+
+<header class="bar">
+  <span class="mark">HACK<span class="slash">/</span>THE<span class="slash">/</span>MAINFRAME</span>
+  <span id="pad-status" class="chip">KEYBOARD</span>
+</header>
+
+<main>
+  <section id="lobby">
+    <h1>PACKET BUS <span class="dim">// swap</span></h1>
+    <p class="blurb">
+      Red team moves packets on the bus. Blue team memorised the bus and has to
+      say which ones moved. Red is never announced. Blue is never told how many.
+    </p>
+
+    <div id="join-form" class="panel">
+      <label>CALLSIGN <input id="name" maxlength="14" placeholder="OPERATOR"></label>
+      <button id="btn-create" class="primary">Open a room</button>
+      <div class="or">or</div>
+      <label>ROOM CODE <input id="code" maxlength="4" placeholder="XXXX"></label>
+      <button id="btn-join">Join room</button>
+      <p id="lobby-error" class="err"></p>
+    </div>
+
+    <div id="waiting" class="panel" hidden>
+      <div class="codebox"><span class="dim">ROOM</span> <b id="room-code">—</b></div>
+      <p id="roster" class="roster"></p>
+      <p id="lobby-hint" class="dim"></p>
+      <button id="btn-start" class="primary" hidden>Start match</button>
+      <p class="dim small">Gamepad: press A with this window focused so the browser sees it.</p>
+    </div>
+  </section>
+
+
+  <section id="pick" hidden>
+    <h1>CHOOSE YOUR VECTOR</h1>
+    <p id="pick-sub" class="blurb"></p>
+    <div id="pick-list" class="picks"></div>
+    <p id="score-strip" class="dim small"></p>
+  </section>
+
+  <section id="game" hidden>
+    <canvas id="stage"></canvas>
+  </section>
+
+  <section id="over" hidden>
+    <h1>MATCH OVER</h1>
+    <p id="final" class="final"></p>
+    <div id="log" class="log"></div>
+    <button onclick="location.reload()" class="primary">Run it back</button>
+  </section>
+</main>
+
+<script src="/socket.io/socket.io.js"></script>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

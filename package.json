@@ -1,0 +1,17 @@
+{
+  "name": "hack-the-mainframe",
+  "version": "0.1.0",
+  "description": "Two-machine asymmetric red team / blue team games over LAN.",
+  "private": true,
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "start": "node server/index.js"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "express": "^5.2.1",
+    "socket.io": "^4.8.3"
+  }
+}
