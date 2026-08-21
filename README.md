@@ -204,6 +204,20 @@ showcase, somebody will open devtools.
 A client asserting "I reached the goal" is ignored. Both continuous games send a
 direction and let the server integrate the position.
 
+**Static and dynamic are separate messages.** Map geometry and tuning constants
+go out once per round as a `round` event; only what actually moves rides the
+tick. This matters more than it sounds: BREACH was sending the immutable maze
+30 times a second, 88% of a 115 KB/s stream, which a congested link buffers into
+visible freeze-and-jump. It is now ~14 KB/s. Steering intents also no longer
+trigger a broadcast — the next tick carries them anyway.
+
+**Rendering eases, it does not predict.** `smooth.js` moves the drawn position
+toward the server's rather than snapping to it, so a slow packet rate degrades
+into a slightly stale picture instead of a lurching one. There is no
+extrapolation, no local simulation and nothing to roll back; the client still
+never decides anything. Teleports beyond a threshold snap rather than glide, so
+a respawn is never drawn travelling through a wall.
+
 **Two design systems, one DOM.** `data-team` on the document root drives
 everything through CSS custom properties. Team-specific elements exist in both
 trees and are hidden by CSS; no JS branches on team to decide what to render.

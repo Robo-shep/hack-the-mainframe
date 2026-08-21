@@ -1,7 +1,7 @@
 'use strict';
 
 import { palette, font } from '../theme.js';
-
+import { makeSmoother, makeAngleSmoother } from '../smooth.js';
 /**
  * HUNT renderer.
  *
@@ -13,6 +13,14 @@ import { palette, font } from '../theme.js';
  * arrives filtered to the vision cone, so there is nothing here that could leak
  * a hidden position even if somebody read this file.
  */
+
+/**
+ * Steering is sent at most every SEND_MS, but the newest intent is never
+ * dropped — it waits and goes out on the next eligible frame. Firing on every
+ * change let a stick sitting on the deadzone boundary spam the socket, and each
+ * one used to trigger a full broadcast to both clients.
+ */
+const SEND_MS = 40;
 
 const STYLE = {
   red:  { radius: 0, arcTimer: false, grid: 34, label: (s) => font(600, s, true) },
@@ -32,6 +40,11 @@ export class HuntView {
     this.phaseMax = 1;
     this.cur = null;            // red's crosshair, world coords
     this.lastIntent = { x: 0, y: 0 };
+    this.pendingIntent = null;
+    this.lastSendAt = 0;
+    this.lastFrame = 0;
+    this.smoothBlue = makeSmoother();
+    this.smoothFacing = makeAngleSmoother();
     this.lastHold = false;
     this.t = 0;
     this.view = { scale: 1, ox: 0, oy: 0 };
@@ -60,7 +73,10 @@ export class HuntView {
     const role = this.data.role;
 
     if (v.phase === 'PLACE' && role === 'attacker') {
-      const dt = 1 / 60;
+      // Last frame's delta: handle() runs just before draw(). Using a fixed
+      // 1/60 made the crosshair crawl whenever the frame rate dropped, which is
+      // exactly when the machine is already struggling.
+      const dt = this.dt || 1 / 60;
       const m = v.map;
       this.cur.x = clamp(this.cur.x + inp.rx * CURSOR_SPEED * dt, 0, m.w);
       this.cur.y = clamp(this.cur.y + inp.ry * CURSOR_SPEED * dt, 0, m.h);
@@ -76,7 +92,13 @@ export class HuntView {
       const ix = inp.rx, iy = inp.ry;
       if (ix !== this.lastIntent.x || iy !== this.lastIntent.y) {
         this.lastIntent = { x: ix, y: iy };
-        this.net.send('move', { x: ix, y: iy });
+        this.pendingIntent = { x: ix, y: iy };
+      }
+      const now = performance.now();
+      if (this.pendingIntent && now - this.lastSendAt >= SEND_MS) {
+        this.net.send('move', this.pendingIntent);
+        this.pendingIntent = null;
+        this.lastSendAt = now;
       }
       if (inp.confirmHeld !== this.lastHold) {
         this.lastHold = inp.confirmHeld;
@@ -108,11 +130,22 @@ export class HuntView {
     if (c.width !== w * dpr) { c.width = w * dpr; c.height = h * dpr; }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
-    this.t += 1 / 60;
+
+    const now = performance.now();
+    const dt = this.lastFrame ? Math.min(0.1, (now - this.lastFrame) / 1000) : 1 / 60;
+    this.lastFrame = now;
+    this.t += dt;
 
     if (!this.data) return;
     const v = this.data.view;
     if (!v.map) return;
+    this.dt = dt;
+
+    // One smoothed reading per frame, shared by the cone and the walker so they
+    // can never be drawn a step apart from each other.
+    this.blueAt = v.blue
+      ? { ...this.smoothBlue(v.blue, dt), facing: this.smoothFacing(v.blue.facing, dt) }
+      : null;
 
     // Letterbox the arena into whatever the window is, leaving room for the HUD.
     const top = 84;
@@ -176,7 +209,7 @@ export class HuntView {
 
   drawCone(v) {
     const { ctx } = this;
-    const b = v.blue, c = v.cfg;
+    const b = this.blueAt || v.blue, c = v.cfg;
     const g = ctx.createRadialGradient(
       this.wx(b.x), this.wy(b.y), 0,
       this.wx(b.x), this.wy(b.y), this.ws(c.coneRange)
@@ -250,7 +283,7 @@ export class HuntView {
 
   drawBlue(v) {
     const { ctx } = this;
-    const b = v.blue;
+    const b = this.blueAt || v.blue;
     const r = this.ws(v.cfg.markerRadius);
 
     ctx.fillStyle = palette.accent;

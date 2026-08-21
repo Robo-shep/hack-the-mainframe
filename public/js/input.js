@@ -28,13 +28,25 @@ export class Input {
     this.prevButtons = {};
     this.axisHeld = { x: 0, y: 0 };
     this.nextRepeat = { x: 0, y: 0 };
-    this.pressedThisFrame = new Set();
+    // Presses are QUEUED, not collapsed into a per-frame flag.
+    //
+    // A Set answers "was this pressed since the last poll", so two taps
+    // arriving between two polls counted as one and the second was silently
+    // dropped. That is invisible at a steady 60fps and very visible the moment
+    // the main thread stalls — a burst of socket traffic, a long canvas frame —
+    // because the gap between polls grows and swallows real input. Counting
+    // them instead means every press is delivered exactly once, on that frame
+    // or the next.
+    this.pending = { confirm: 0, cancel: 0 };
     this.padConnected = false;
 
     addEventListener('keydown', (e) => {
       if (e.repeat) return;
       this.keys.add(e.code);
-      this.pressedThisFrame.add(this._mapKey(e.code));
+      const mapped = this._mapKey(e.code);
+      // Capped so a backgrounded tab cannot bank a stack of presses that all
+      // fire at once when it regains focus.
+      if (mapped && this.pending[mapped] < 3) this.pending[mapped]++;
       if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) {
         e.preventDefault();
       }
@@ -92,14 +104,13 @@ export class Input {
     const dx = this._repeat('x', rx, now);
     const dy = this._repeat('y', ry, now);
 
-    // --- buttons: edge-triggered
-    let confirm = this.pressedThisFrame.has('confirm');
-    let cancel = this.pressedThisFrame.has('cancel');
+    // --- buttons: edge-triggered, one queued press consumed per poll
+    let confirm = this._take('confirm');
+    let cancel = this._take('cancel');
     if (pad) {
-      confirm = confirm || this._edge(pad, 0);   // A
-      cancel = cancel || this._edge(pad, 1);     // B
+      confirm = this._edge(pad, 0) || confirm;   // A
+      cancel = this._edge(pad, 1) || cancel;     // B
     }
-    this.pressedThisFrame.clear();
 
     // --- buttons: level, for hold-to-act
     const confirmHeld =
@@ -108,6 +119,12 @@ export class Input {
       this.keys.has('Escape') || this.keys.has('Backspace') || !!pad?.buttons[1]?.pressed;
 
     return { dx, dy, rx, ry, confirm, cancel, confirmHeld, cancelHeld, pad: this.padConnected };
+  }
+
+  _take(button) {
+    if (this.pending[button] <= 0) return false;
+    this.pending[button]--;
+    return true;
   }
 
   _repeat(axis, raw, now) {

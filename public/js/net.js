@@ -13,7 +13,7 @@ export class Net {
     this.sock = io({ query: { team: this.team } });
     this.handlers = {};
 
-    for (const ev of ['state', 'no-team', 'evicted', 'connect', 'disconnect']) {
+    for (const ev of ['state', 'round', 'no-team', 'evicted', 'connect', 'disconnect']) {
       this.sock.on(ev, (d) => this.handlers[ev]?.(d));
     }
   }

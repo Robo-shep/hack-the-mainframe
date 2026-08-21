@@ -71,6 +71,9 @@ class Room {
     // A rejoin drops the client straight into whatever is already happening —
     // mid-round included. Nothing about the running game is disturbed.
     if (this.phase === 'WAITING' && this.ready) this.phase = 'MENU';
+    // A client rejoining mid-round missed the round's static payload, so it has
+    // to be replayed before the first state packet or the renderer has no map.
+    if (this.phase === 'PLAY') this.sendStatic(team);
     this.broadcast();
     return true;
   }
@@ -101,11 +104,30 @@ class Room {
     this.state = mod.create();
     this.result = null;
     this.phase = 'PLAY';
+    this.sendStatic();
     this.broadcast();
 
     const hz = mod.tickHz || DEFAULT_TICK_HZ;
     this.stopTimers();
     this.tickTimer = setInterval(() => this.tick(), 1000 / hz);
+  }
+
+  /**
+   * Map geometry and tuning constants, sent once per round instead of on every
+   * tick. For BREACH that was 88% of a 30Hz packet — ~115 KB/s of immutable
+   * rectangles, which a congested link buffers into visible stutter.
+   */
+  sendStatic(only = null) {
+    if (!this.game?.staticView) return;
+    for (const team of TEAMS) {
+      if (only && team !== only) continue;
+      const id = this.sockets[team];
+      if (!id) continue;
+      this.io.to(id).emit('round', {
+        gameId: this.gameId,
+        static: this.game.staticView(this.state, ROLE[team]),
+      });
+    }
   }
 
   tick() {
@@ -186,9 +208,16 @@ class Room {
         link: { red: !!this.sockets.red, blue: !!this.sockets.blue },
         score: this.score,
         rounds: this.rounds,
-        log: this.log,
-        games: ALL_IDS.map(meta),
       };
+
+      // The round log and the vector list are only ever read by the menu and
+      // result screens. During PLAY they are a kilobyte of unchanging text
+      // riding along at the game's tick rate, which is exactly the traffic that
+      // makes a weak link stutter.
+      if (this.phase !== 'PLAY') {
+        payload.log = this.log;
+        payload.games = ALL_IDS.map(meta);
+      }
 
       if (this.state) {
         payload.gameId = this.gameId;
@@ -223,7 +252,11 @@ class Room {
     if (!this.game.allow(type, role)) return;
 
     handler(this.state, payload, role);
-    this.broadcast();
+
+    // Steering only sets an intent that the next tick reads. Broadcasting on
+    // each one multiplies outbound traffic by the player's input rate while
+    // carrying no information the tick would not carry anyway.
+    if (!this.game.intentOnly?.includes(type)) this.broadcast();
   }
 }
 

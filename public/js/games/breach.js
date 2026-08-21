@@ -1,7 +1,7 @@
 'use strict';
 
 import { palette, font } from '../theme.js';
-
+import { makeSmoother } from '../smooth.js';
 /**
  * BREACH renderer.
  *
@@ -10,9 +10,20 @@ import { palette, font } from '../theme.js';
  * slot grid is discrete, so it uses the rate-limited dx/dy rather than the raw
  * axis, which is exactly the split input.js exists to provide.
  *
- * On a LAN the round trip is 1-3ms, so there is no prediction, interpolation or
- * rollback here and none is needed. Do not add any.
+ * There is no prediction and no rollback here — the client never simulates
+ * anything, so there is nothing to mispredict or replay. The drawn position is
+ * eased toward the server's rather than snapped to it (see smooth.js), which
+ * costs a few tens of milliseconds of visual lag and buys a picture that stays
+ * readable when packets arrive slowly instead of lurching between them.
  */
+
+/**
+ * Steering is sent at most every SEND_MS, but the newest intent is never
+ * dropped — it waits and goes out on the next eligible frame. Firing on every
+ * change let a stick sitting on the deadzone boundary spam the socket, and each
+ * one used to trigger a full broadcast to both clients.
+ */
+const SEND_MS = 40;
 
 const STYLE = {
   red:  { radius: 0, arcTimer: false, label: (s) => font(600, s, true) },
@@ -29,6 +40,10 @@ export class BreachView {
     this.data = null;
     this.phaseMax = 1;
     this.lastIntent = { x: 0, y: 0 };
+    this.pendingIntent = null;
+    this.lastSendAt = 0;
+    this.lastFrame = 0;
+    this.smoothRed = makeSmoother();
     this.layer = 0;
     this.lane = 1;
     this.t = 0;
@@ -48,10 +63,16 @@ export class BreachView {
     if (v.phase !== 'RUN') return false;
 
     if (this.data.role === 'attacker') {
-      // Direction only, and only on change. Red never asserts a position.
+      // Direction only. Red never asserts a position.
       if (inp.rx !== this.lastIntent.x || inp.ry !== this.lastIntent.y) {
         this.lastIntent = { x: inp.rx, y: inp.ry };
-        this.net.send('move', { x: inp.rx, y: inp.ry });
+        this.pendingIntent = { x: inp.rx, y: inp.ry };
+      }
+      const now = performance.now();
+      if (this.pendingIntent && now - this.lastSendAt >= SEND_MS) {
+        this.net.send('move', this.pendingIntent);
+        this.pendingIntent = null;
+        this.lastSendAt = now;
       }
       return false;
     }
@@ -73,11 +94,16 @@ export class BreachView {
     if (c.width !== w * dpr) { c.width = w * dpr; c.height = h * dpr; }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
-    this.t += 1 / 60;
+
+    const now = performance.now();
+    const dt = this.lastFrame ? Math.min(0.1, (now - this.lastFrame) / 1000) : 1 / 60;
+    this.lastFrame = now;
+    this.t += dt;
 
     if (!this.data) return;
     const v = this.data.view;
     if (!v.map) return;
+    this.dt = dt;
 
     const top = 84;
     const scale = Math.min((w - 56) / v.map.w, (h - top - 56) / v.map.h);
@@ -177,9 +203,10 @@ export class BreachView {
   drawRed(v) {
     const { ctx } = this;
     const r = this.ws(v.cfg.redRadius);
+    const p = this.smoothRed(v.red, this.dt);
     ctx.fillStyle = palette.team === 'red' ? palette.accent : palette.alert;
     ctx.beginPath();
-    ctx.arc(this.wx(v.red.x), this.wy(v.red.y), r, 0, Math.PI * 2);
+    ctx.arc(this.wx(p.x), this.wy(p.y), r, 0, Math.PI * 2);
     ctx.fill();
 
     // Red's idle meter. Being teleported without warning reads as a bug.
@@ -188,7 +215,7 @@ export class BreachView {
       ctx.lineWidth = 3;
       ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.arc(this.wx(v.red.x), this.wy(v.red.y), r + 7,
+      ctx.arc(this.wx(p.x), this.wy(p.y), r + 7,
               -Math.PI / 2, -Math.PI / 2 + v.idleFrac * Math.PI * 2);
       ctx.stroke();
       ctx.lineCap = 'butt';

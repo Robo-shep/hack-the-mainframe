@@ -310,24 +310,30 @@ function inCone(s, m) {
  * `real` flag. If the full marker list went over the wire, anyone with devtools
  * open would win every round — and at a public showcase, somebody will.
  */
+/** Sent once per round rather than on every tick. See breach.js staticView. */
+function staticView() {
+  return {
+    map: MAP,
+    cfg: {
+      coneAngle: CONFIG.coneAngle,
+      coneRange: CONFIG.coneRange,
+      inspectMs: CONFIG.inspectMs,
+      inspectRange: CONFIG.inspectRange,
+      markerRadius: CONFIG.markerRadius,
+      toPlace: CONFIG.decoys + 1,
+      // Mirrored to the client so red's crosshair can grey out illegal spots
+      // before committing. The server still re-checks every placement — this is
+      // feedback, not trust.
+      minSeparation: CONFIG.minSeparation,
+      minSpawnDistance: CONFIG.minSpawnDistance,
+    },
+  };
+}
+
 function view(s, role) {
   const base = {
     phase: s.phase,
     msLeft: timeLeft(s),
-    map: s.map,
-    cfg: {
-      coneAngle: s.cfg.coneAngle,
-      coneRange: s.cfg.coneRange,
-      inspectMs: s.cfg.inspectMs,
-      inspectRange: s.cfg.inspectRange,
-      markerRadius: s.cfg.markerRadius,
-      toPlace: s.cfg.decoys + 1,
-      // Mirrored to the client so red's crosshair can grey out illegal spots
-      // before committing. The server still re-checks every placement — this is
-      // feedback, not trust.
-      minSeparation: s.cfg.minSeparation,
-      minSpawnDistance: s.cfg.minSpawnDistance,
-    },
     over: s.over,
   };
 
@@ -413,6 +419,8 @@ module.exports = {
   create,
   tick,
   view,
+  staticView,
+  intentOnly: ['move'],
   result,
   enterPhase,
   allow,

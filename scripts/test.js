@@ -147,6 +147,55 @@ test('all three games are registered and pickable', () => {
   r.stopTimers();
 });
 
+test('map geometry is sent once per round, not on every tick', () => {
+  const t = io(), r = new Room(t);
+  r.seat({ id: 'R' }, 'red'); r.seat({ id: 'B' }, 'blue');
+  r.action('R', 'pick', { gameId: 'breach' });
+
+  const rounds = (t.sent['B'] || []).filter((m) => m.ev === 'round');
+  assert.equal(rounds.length, 1, 'exactly one static payload per round');
+  assert.ok(rounds[0].d.static.map.solid.length > 0);
+  assert.ok(rounds[0].d.static.cfg.breaches > 0);
+
+  const st = t.last('B');
+  assert.equal(st.view.map, undefined, 'the maze must not ride along on every tick');
+  assert.equal(st.view.cfg, undefined, 'nor the tuning constants');
+  assert.equal(st.log, undefined, 'the round log is read only by menu and result');
+  assert.equal(st.games, undefined, 'nor the vector list');
+  r.stopTimers();
+});
+
+test('a client rejoining mid-round gets the static payload replayed', () => {
+  const t = io(), r = new Room(t);
+  r.seat({ id: 'R' }, 'red'); r.seat({ id: 'B' }, 'blue');
+  r.action('R', 'pick', { gameId: 'hunt' });
+  r.release('B');
+  r.seat({ id: 'B2' }, 'blue');
+
+  const msgs = t.sent['B2'] || [];
+  const roundIdx = msgs.findIndex((m) => m.ev === 'round');
+  const stateIdx = msgs.findIndex((m) => m.ev === 'state');
+  assert.ok(roundIdx !== -1, 'without it the renderer has no map and draws nothing');
+  assert.ok(roundIdx < stateIdx, 'static must arrive before the first state packet');
+  r.stopTimers();
+});
+
+test('steering does not trigger a broadcast', () => {
+  const t = io(), r = new Room(t);
+  r.seat({ id: 'R' }, 'red'); r.seat({ id: 'B' }, 'blue');
+  r.action('R', 'pick', { gameId: 'breach' });
+
+  const before = (t.sent['B'] || []).filter((m) => m.ev === 'state').length;
+  for (let i = 0; i < 25; i++) r.action('R', 'move', { x: 1, y: i % 2 });
+  const after = (t.sent['B'] || []).filter((m) => m.ev === 'state').length;
+  assert.equal(after, before, 'the next tick carries the intent anyway');
+
+  // A discrete action still does broadcast immediately.
+  r.action('B', 'placeWall', { slotId: '3-2' });
+  assert.ok((t.sent['B'] || []).filter((m) => m.ev === 'state').length > after);
+  r.stopTimers();
+});
+
 // =========================================================== swap
 
 section('swap');

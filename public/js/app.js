@@ -49,6 +49,7 @@ let last = null;
 let cursor = 0;
 let rows = [];
 let coldOpenUntil = 0;
+let roundStatic = null;
 let bootTimer = null;
 
 // ------------------------------------------------------------------ screens
@@ -183,6 +184,11 @@ net.on('evicted', () => {
 
 net.on('disconnect', () => setPill($('#link-status'), 'LINK LOST', true));
 
+// Map geometry and tuning arrive once per round rather than on every tick, and
+// are merged back into each view here so the renderers keep reading v.map and
+// v.cfg exactly as before.
+net.on('round', (r) => { roundStatic = r.static; });
+
 net.on('state', (s) => {
   const prev = last;
   last = s;
@@ -200,6 +206,7 @@ net.on('state', (s) => {
 
   if (s.phase === 'MENU') {
     if (prev && prev.phase !== 'MENU') pushEvent('session reset — all vectors nominal', 'ok');
+    roundStatic = null;
     renderMenu(s);
     finish('menu');
     return;
@@ -217,7 +224,7 @@ net.on('state', (s) => {
       view = VIEWS[s.gameId]($('#stage'), net);
       view.gameId = s.gameId;
     }
-    view.setState(s);
+    view.setState(roundStatic ? { ...s, view: { ...s.view, ...roundStatic } } : s);
     if (performance.now() >= coldOpenUntil) finish('game');
     return;
   }

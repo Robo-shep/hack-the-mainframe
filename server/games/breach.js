@@ -405,19 +405,32 @@ function checkGoal(s) {
  * blue gets its charge cooldowns, red does not, because red planning around
  * blue's cooldown timer would flatten the guessing game into arithmetic.
  */
+/**
+ * Sent once when the round starts, and again to a client that rejoins.
+ *
+ * The maze and the tuning constants never change for the life of a round, and
+ * at 30Hz they were 88% of every packet — about 115 KB/s of the same immutable
+ * rectangles, twice a second per byte of anything that had actually moved. On a
+ * congested link TCP buffers that and the game stutters and jumps.
+ */
+function staticView() {
+  return {
+    map: { w: MAP.w, h: MAP.h, solid: MAP.solid, slots: MAP.slots, endpoints: MAP.endpoints },
+    cfg: {
+      breaches: CONFIG.breaches,
+      goalRadius: CONFIG.goalRadius,
+      redRadius: CONFIG.redRadius,
+      idleMs: CONFIG.idleMs,
+      wallLifeMs: CONFIG.wallLifeMs,
+      wallCooldownMs: CONFIG.wallCooldownMs,
+    },
+  };
+}
+
 function view(s, role) {
   const base = {
     phase: s.phase,
     msLeft: timeLeft(s),
-    map: { w: MAP.w, h: MAP.h, solid: MAP.solid, slots: MAP.slots, endpoints: MAP.endpoints },
-    cfg: {
-      breaches: s.cfg.breaches,
-      goalRadius: s.cfg.goalRadius,
-      redRadius: s.cfg.redRadius,
-      idleMs: s.cfg.idleMs,
-      wallLifeMs: s.cfg.wallLifeMs,
-      wallCooldownMs: s.cfg.wallCooldownMs,
-    },
     red: { x: s.red.x, y: s.red.y },
     goal: s.goal,
     breaches: s.breaches,
@@ -474,6 +487,8 @@ module.exports = {
   create,
   tick,
   view,
+  staticView,
+  intentOnly: ['move'],
   result,
   enterPhase,
   allow,
