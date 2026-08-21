@@ -7,7 +7,9 @@
     "node": ">=18"
   },
   "scripts": {
-    "start": "node server/index.js"
+    "start": "node server/index.js",
+    "balance": "node scripts/breach-balance.js",
+    "test": "node scripts/test.js"
   },
   "license": "MIT",
   "dependencies": {

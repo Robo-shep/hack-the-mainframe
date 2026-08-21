@@ -15,6 +15,7 @@
  */
 
 const swap = require('./swap.js');
+const breach = require('./breach.js');
 const hunt = require('./hunt.js');
 
 const REGISTRY = {
@@ -23,12 +24,16 @@ const REGISTRY = {
     label: 'swap',
     tagline: 'packet bus tampering',
   },
+  breach: {
+    mod: breach,
+    label: 'breach',
+    tagline: 'perimeter penetration',
+  },
   hunt: {
     mod: hunt,
     label: 'hunt',
     tagline: 'passive evasion',
   },
-  // breach: { mod: require('./breach.js'), label: 'breach', tagline: 'perimeter penetration' },
 };
 
 const ALL_IDS = Object.keys(REGISTRY);
